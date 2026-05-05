@@ -3,7 +3,7 @@ import XCTest
 
 final class PomodoroEngineTests: XCTestCase {
     func test_idleStart_transitionsToWork() {
-        var engine = PomodoroEngine(workDuration: 3)
+        var engine = PomodoroEngine(workDuration: 3, breakDuration: 2)
 
         let effects = engine.handle(.start)
 
@@ -11,71 +11,188 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(effects, [])
     }
 
-    func test_tickDecrementsRemaining() {
-        var engine = PomodoroEngine(workDuration: 3)
+    func test_workCompletion_startsLockedBreakAndEmitsLock() {
+        var engine = PomodoroEngine(workDuration: 1, breakDuration: 2)
         _ = engine.handle(.start)
 
         let effects = engine.handle(.tick)
 
-        XCTAssertEqual(engine.state, .work(remaining: 2))
-        XCTAssertEqual(effects, [])
-    }
-
-    func test_tickFromOneEmitsLockAndDone() {
-        var engine = PomodoroEngine(workDuration: 1)
-        _ = engine.handle(.start)
-
-        let effects = engine.handle(.tick)
-
-        XCTAssertEqual(engine.state, .done)
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: true))
         XCTAssertEqual(effects, [.lockScreen])
     }
 
-    func test_doneIsTerminal() {
-        var engine = PomodoroEngine(workDuration: 1)
+    func test_breakTick_decrementsRemaining() {
+        var engine = PomodoroEngine(workDuration: 1, breakDuration: 3)
         _ = engine.handle(.start)
         _ = engine.handle(.tick)
-
-        XCTAssertEqual(engine.state, .done)
-        XCTAssertEqual(engine.handle(.tick), [])
-        XCTAssertEqual(engine.state, .done)
-        XCTAssertEqual(engine.handle(.start), [])
-        XCTAssertEqual(engine.state, .done)
-    }
-
-    func test_startIsNoOpFromWork() {
-        var engine = PomodoroEngine(workDuration: 5)
-        _ = engine.handle(.start)
-        _ = engine.handle(.tick)
-
-        XCTAssertEqual(engine.state, .work(remaining: 4))
-
-        let effects = engine.handle(.start)
-
-        XCTAssertEqual(engine.state, .work(remaining: 4))
-        XCTAssertEqual(effects, [])
-    }
-
-    func test_idleTickIsNoOp() {
-        var engine = PomodoroEngine(workDuration: 5)
 
         let effects = engine.handle(.tick)
 
-        XCTAssertEqual(engine.state, .idle)
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: true))
         XCTAssertEqual(effects, [])
     }
 
-    func test_fullCountdown_emitsLockOnFinalTick() {
-        var engine = PomodoroEngine(workDuration: 3)
+    func test_lockedBreakCompletion_emitsSoundAndNotificationAndWaitsForUnlock() {
+        var engine = PomodoroEngine(workDuration: 1, breakDuration: 1)
         _ = engine.handle(.start)
+        _ = engine.handle(.tick)
 
-        XCTAssertEqual(engine.handle(.tick), [])
-        XCTAssertEqual(engine.state, .work(remaining: 2))
+        let effects = engine.handle(.tick)
 
-        XCTAssertEqual(engine.handle(.tick), [])
-        XCTAssertEqual(engine.state, .work(remaining: 1))
+        XCTAssertEqual(engine.state, .breakElapsedAwaitingUnlock)
+        XCTAssertEqual(effects, [.playBreakEndedSound, .postLockScreenNotification])
+    }
 
-        XCTAssertEqual(engine.handle(.tick), [.lockScreen])
-        XCTAssertEqual(engine.state, .done)
+    func test_unlockFromBreakElapsedAwaitingUnlock_startsFreshWorkBlock() {
+        var engine = PomodoroEngine(workDuration: 4, breakDuration: 1)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+
+        let effects = engine.handle(.screenUnlocked)
+
+        XCTAssertEqual(engine.state, .work(remaining: 4))
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_unlockDuringBreak_marksBreakUnlockedWithoutStartingWorkEarly() {
+        var engine = PomodoroEngine(workDuration: 1, breakDuration: 3)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+
+        let effects = engine.handle(.screenUnlocked)
+
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 3, locked: false))
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_breakCompletionWhileUnlocked_startsNextWorkBlockImmediately() {
+        var engine = PomodoroEngine(workDuration: 4, breakDuration: 1)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.screenUnlocked)
+
+        let effects = engine.handle(.tick)
+
+        XCTAssertEqual(engine.state, .work(remaining: 4))
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_unrelatedEvents_areNoOpsInEachState() {
+        assertNoOp(
+            state: .idle,
+            event: .tick,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .idle,
+            event: .screenUnlocked,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .work(remaining: 3),
+            event: .start,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .work(remaining: 3),
+            event: .screenUnlocked,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .breakRunning(remaining: 2, locked: true),
+            event: .start,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .breakRunning(remaining: 2, locked: false),
+            event: .screenUnlocked,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .breakElapsedAwaitingUnlock,
+            event: .tick,
+            workDuration: 4,
+            breakDuration: 2
+        )
+        assertNoOp(
+            state: .breakElapsedAwaitingUnlock,
+            event: .start,
+            workDuration: 4,
+            breakDuration: 2
+        )
+    }
+
+    private func assertNoOp(
+        state: PomodoroState,
+        event: PomodoroEvent,
+        workDuration: Int,
+        breakDuration: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+        engine.forceState(state)
+
+        let effects = engine.handle(event)
+
+        XCTAssertEqual(engine.state, state, file: file, line: line)
+        XCTAssertEqual(effects, [], file: file, line: line)
+    }
+}
+
+private extension PomodoroEngine {
+    mutating func forceState(_ state: PomodoroState) {
+        switch state {
+        case .idle:
+            self = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+
+        case let .work(remaining):
+            var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+            _ = engine.handle(.start)
+            if case .work(let current) = engine.state, current > remaining {
+                for _ in stride(from: current, to: remaining, by: -1) {
+                    _ = engine.handle(.tick)
+                }
+            }
+            self = engine
+
+        case let .breakRunning(remaining, locked):
+            var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+            _ = engine.handle(.start)
+            while case .work = engine.state {
+                _ = engine.handle(.tick)
+            }
+            if !locked {
+                _ = engine.handle(.screenUnlocked)
+            }
+            if case .breakRunning(let current, let currentLocked) = engine.state, current > remaining {
+                XCTAssertEqual(currentLocked, locked)
+                for _ in stride(from: current, to: remaining, by: -1) {
+                    _ = engine.handle(.tick)
+                }
+            }
+            self = engine
+
+        case .breakElapsedAwaitingUnlock:
+            var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+            _ = engine.handle(.start)
+            while engine.state != .breakElapsedAwaitingUnlock {
+                _ = engine.handle(.tick)
+            }
+            self = engine
+        }
     }
 }

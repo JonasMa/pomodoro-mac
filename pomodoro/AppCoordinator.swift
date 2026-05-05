@@ -1,16 +1,110 @@
-import AppKit
+import Foundation
 import PomodoroEngine
 
-final class AppCoordinator {
-    private var engine = PomodoroEngine()
-    private let menuBar = MenuBarController()
-    private var tickTimer: Timer?
+protocol PomodoroEngineDriving: AnyObject {
+    var state: PomodoroState { get }
+    func handle(_ event: PomodoroEvent) -> [PomodoroEffect]
+}
 
-    init() {
+protocol MenuRendering: AnyObject {
+    var onStart: () -> Void { get set }
+    func render(state: PomodoroState)
+}
+
+protocol ScreenLocking {
+    func lockScreen()
+}
+
+protocol Notifying {
+    func requestAuthorization()
+    func playBreakEndedSound()
+    func postBreakEndedNotification()
+}
+
+protocol UnlockObserving: AnyObject {
+    var onUnlock: (() -> Void)? { get set }
+}
+
+protocol TickScheduling {
+    func start(_ onTick: @escaping () -> Void)
+    func stop()
+}
+
+final class EngineDriver: PomodoroEngineDriving {
+    private var engine: PomodoroEngine
+
+    var state: PomodoroState {
+        engine.state
+    }
+
+    init(engine: PomodoroEngine = PomodoroEngine()) {
+        self.engine = engine
+    }
+
+    func handle(_ event: PomodoroEvent) -> [PomodoroEffect] {
+        engine.handle(event)
+    }
+}
+
+final class RunLoopTickScheduler: TickScheduling {
+    private var timer: Timer?
+
+    func start(_ onTick: @escaping () -> Void) {
+        guard timer == nil else { return }
+
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in
+            onTick()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
+final class AppCoordinator {
+    private static let testingEngine = PomodoroEngine(workDuration: 60, breakDuration: 30)
+
+    private let engine: any PomodoroEngineDriving
+    private let menuBar: any MenuRendering
+    private let screenLocker: any ScreenLocking
+    private let notifier: any Notifying
+    private let unlockObserver: any UnlockObserving
+    private let tickScheduler: any TickScheduling
+    private var isTicking = false
+
+    init(
+        engine: any PomodoroEngineDriving = EngineDriver(engine: AppCoordinator.testingEngine),
+        menuBar: any MenuRendering = MenuBarController(),
+        screenLocker: any ScreenLocking = SystemScreenLocker(),
+        notifier: any Notifying = Notifier(),
+        unlockObserver: any UnlockObserving = UnlockObserver(),
+        tickScheduler: any TickScheduling = RunLoopTickScheduler()
+    ) {
+        self.engine = engine
+        self.menuBar = menuBar
+        self.screenLocker = screenLocker
+        self.notifier = notifier
+        self.unlockObserver = unlockObserver
+        self.tickScheduler = tickScheduler
+
         menuBar.onStart = { [weak self] in
             self?.handle(.start)
         }
+        unlockObserver.onUnlock = { [weak self] in
+            self?.handle(.screenUnlocked)
+        }
+
+        notifier.requestAuthorization()
         menuBar.render(state: engine.state)
+        syncTimer()
+    }
+
+    deinit {
+        tickScheduler.stop()
     }
 
     func handle(_ event: PomodoroEvent) {
@@ -25,22 +119,30 @@ final class AppCoordinator {
     private func apply(_ effect: PomodoroEffect) {
         switch effect {
         case .lockScreen:
-            ScreenLocker.lockScreen()
+            screenLocker.lockScreen()
+        case .playBreakEndedSound:
+            notifier.playBreakEndedSound()
+        case .postLockScreenNotification:
+            notifier.postBreakEndedNotification()
         }
     }
 
     private func syncTimer() {
-        let shouldRun = if case .work = engine.state { true } else { false }
+        let shouldRun = switch engine.state {
+        case .work, .breakRunning:
+            true
+        case .idle, .breakElapsedAwaitingUnlock:
+            false
+        }
 
-        if shouldRun, tickTimer == nil {
-            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        if shouldRun, !isTicking {
+            tickScheduler.start { [weak self] in
                 self?.handle(.tick)
             }
-            RunLoop.main.add(timer, forMode: .common)
-            tickTimer = timer
-        } else if !shouldRun, let tickTimer {
-            tickTimer.invalidate()
-            self.tickTimer = nil
+            isTicking = true
+        } else if !shouldRun, isTicking {
+            tickScheduler.stop()
+            isTicking = false
         }
     }
 }
