@@ -1,0 +1,54 @@
+included:
+  - Packages
+
+excluded:
+  - "**/.build"
+  - "**/DerivedData"
+  - "**/Package.swift"
+
+disabled_rules:
+  - todo
+  - trailing_comma
+
+opt_in_rules:
+  - empty_count
+  - empty_string
+  - first_where
+  - last_where
+  - sorted_first_last
+  - unused_import
+  - redundant_nil_coalescing
+  - closure_spacing
+  - explicit_init
+  - operator_usage_whitespace
+  - overridden_super_call
+  - prohibited_super_call
+  - fatal_error_message
+  - force_unwrapping
+
+line_length:
+  warning: 140
+  error: 200
+  ignores_comments: true
+  ignores_urls: true
+
+identifier_name:
+  min_length: 2
+  excluded:
+    - id
+    - x
+    - y
+    - to
+
+type_name:
+  min_length: 3
+
+function_body_length:
+  warning: 60
+  error: 120
+
+file_length:
+  warning: 500
+  error: 1000
+
+reporter: "xcode"

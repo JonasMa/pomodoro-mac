@@ -1,25 +1,27 @@
-public enum PomodoroState: Equatable {
+import Foundation
+
+public enum PomodoroState: Equatable, Sendable {
     case idle
     case work(remaining: Int)
     case done
 }
 
-public enum PomodoroEvent: Equatable {
+public enum PomodoroEvent: Equatable, Sendable {
     case start
     case tick
 }
 
-public enum PomodoroEffect: Equatable {
+public enum PomodoroEffect: Equatable, Sendable {
     case lockScreen
 }
 
-public struct PomodoroEngine {
+public struct PomodoroEngine: Sendable {
     public private(set) var state: PomodoroState
     public let workDuration: Int
 
     public init(workDuration: Int = 25 * 60) {
         self.workDuration = workDuration
-        self.state = .idle
+        state = .idle
     }
 
     public mutating func handle(_ event: PomodoroEvent) -> [PomodoroEffect] {
@@ -33,6 +35,7 @@ public struct PomodoroEngine {
                 state = .done
                 return [.lockScreen]
             }
+
             state = .work(remaining: remaining - 1)
             return []
 

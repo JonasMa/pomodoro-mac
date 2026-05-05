@@ -7,7 +7,9 @@ final class AppCoordinator {
     private var tickTimer: Timer?
 
     init() {
-        menuBar.onStart = { [weak self] in self?.handle(.start) }
+        menuBar.onStart = { [weak self] in
+            self?.handle(.start)
+        }
         menuBar.render(state: engine.state)
     }
 
@@ -30,19 +32,21 @@ final class AppCoordinator {
     private func syncTimer() {
         let shouldRun: Bool
         switch engine.state {
-        case .work: shouldRun = true
-        case .idle, .done: shouldRun = false
+        case .idle, .done:
+            shouldRun = false
+        case .work:
+            shouldRun = true
         }
 
         if shouldRun, tickTimer == nil {
-            let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 self?.handle(.tick)
             }
             RunLoop.main.add(timer, forMode: .common)
             tickTimer = timer
-        } else if !shouldRun, let timer = tickTimer {
-            timer.invalidate()
-            tickTimer = nil
+        } else if !shouldRun, let tickTimer {
+            tickTimer.invalidate()
+            self.tickTimer = nil
         }
     }
 }
