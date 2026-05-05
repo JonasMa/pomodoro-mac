@@ -8,7 +8,8 @@ final class MenuBarController {
     init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "timer", accessibilityDescription: "Pomodoro")
+            let image = NSImage(named: "icon") ?? NSImage(systemSymbolName: "timer", accessibilityDescription: "Pomodoro")
+            image?.size = NSSize(width: 18, height: 18)
             image?.isTemplate = true
             button.image = image
             button.imagePosition = .imageLeft
