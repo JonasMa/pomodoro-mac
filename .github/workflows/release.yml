@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Release
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            Packages/Core/.build
+            ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('Packages/Core/Package.resolved', 'Packages/Core/Package.swift') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Build (ad-hoc signed)
+        run: |
+          xcodebuild \
+            -project pomodoro.xcodeproj \
+            -scheme pomodoro \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=YES \
+            CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package
+        run: |
+          cd build/Build/Products/Release
+          ditto -c -k --sequesterRsrc --keepParent pomodoro.app "$GITHUB_WORKSPACE/pomodoro-${GITHUB_REF_NAME}.zip"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: pomodoro-${{ github.ref_name }}.zip
+          generate_release_notes: true
+          body: |
+            ## Install
+
+            Download `pomodoro-${{ github.ref_name }}.zip`, unzip, and drag `pomodoro.app` to `/Applications`.
+
+            This build is ad-hoc signed (no Apple Developer ID), so macOS will warn about an "unidentified developer" on first launch. Either:
+
+            - Right-click `pomodoro.app` → **Open** the first time, or
+            - Run once after installing:
+
+              ```sh
+              xattr -dr com.apple.quarantine /Applications/pomodoro.app
+              ```
