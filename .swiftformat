@@ -1,0 +1,27 @@
+# Format options
+--swiftversion 6.0
+--indent 4
+--maxwidth 140
+--wraparguments before-first
+--wrapparameters before-first
+--wrapcollections before-first
+--commas inline
+--trimwhitespace always
+--semicolons never
+--header strip
+--self remove
+--importgrouping testable-bottom
+--stripunusedargs closure-only
+
+# Rules
+--disable redundantReturn
+--enable isEmpty
+--enable sortImports
+--enable redundantSelf
+--enable redundantParens
+--enable trailingCommas
+--enable redundantType
+--enable redundantInit
+
+# Paths
+--exclude .build,DerivedData,**/Package.swift
