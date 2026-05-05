@@ -23,6 +23,9 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXBuildFile section */
+		DDA100000000000000000001 /* PomodoroEngine in Frameworks */ = {isa = PBXBuildFile; productRef = DDA100000000000000000003 /* PomodoroEngine */; };
+/* End PBXBuildFile section */
 /* Begin PBXFileReference section */
 		DD49A2522FA9F120002F23A2 /* pomodoro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = pomodoro.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD49A25F2FA9F121002F23A2 /* pomodoroTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = pomodoroTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -52,6 +55,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DDA100000000000000000001 /* PomodoroEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -112,6 +116,7 @@
 			);
 			name = pomodoro;
 			packageProductDependencies = (
+				DDA100000000000000000003 /* PomodoroEngine */,
 			);
 			productName = pomodoro;
 			productReference = DD49A2522FA9F120002F23A2 /* pomodoro.app */;
@@ -195,6 +200,9 @@
 			);
 			mainGroup = DD49A2492FA9F120002F23A2;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				DDA100000000000000000002 /* XCLocalSwiftPackageReference "Packages/Core" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = DD49A2532FA9F120002F23A2 /* Products */;
 			projectDirPath = "";
@@ -268,6 +276,12 @@
 		};
 /* End PBXTargetDependency section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		DDA100000000000000000002 /* XCLocalSwiftPackageReference "Packages/Core" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/Core;
+		};
+/* End XCLocalSwiftPackageReference section */
 /* Begin XCBuildConfiguration section */
 		DD49A2712FA9F121002F23A2 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -395,10 +409,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_APP_SANDBOX = YES;
+				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -425,10 +440,11 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				ENABLE_APP_SANDBOX = YES;
+				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -525,6 +541,13 @@
 		};
 /* End XCBuildConfiguration section */
 
+/* Begin XCSwiftPackageProductDependency section */
+		DDA100000000000000000003 /* PomodoroEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DDA100000000000000000002 /* XCLocalSwiftPackageReference "Packages/Core" */;
+			productName = PomodoroEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 /* Begin XCConfigurationList section */
 		DD49A24D2FA9F120002F23A2 /* Build configuration list for PBXProject "pomodoro" */ = {
 			isa = XCConfigurationList;
