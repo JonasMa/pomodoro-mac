@@ -1,24 +1,16 @@
-//
-//  pomodoroUITestsLaunchTests.swift
-//  pomodoroUITests
-//
-//  Created by Jonas on 05.05.26.
-//
-
 import XCTest
 
 final class pomodoroUITestsLaunchTests: XCTestCase {
-
     override class var runsForEachTargetApplicationUIConfiguration: Bool {
         true
     }
 
-    override func setUpWithError() throws {
+    override func setUpWithError() {
         continueAfterFailure = false
     }
 
     @MainActor
-    func testLaunch() throws {
+    func testLaunch() {
         let app = XCUIApplication()
         app.launch()
 

@@ -1,10 +1,3 @@
-//
-//  ContentView.swift
-//  pomodoro
-//
-//  Created by Jonas on 05.05.26.
-//
-
 import SwiftUI
 
 struct ContentView: View {
