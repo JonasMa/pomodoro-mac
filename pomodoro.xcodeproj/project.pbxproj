@@ -26,7 +26,6 @@
 /* Begin PBXBuildFile section */
 		DDA100000000000000000001 /* PomodoroEngine in Frameworks */ = {isa = PBXBuildFile; productRef = DDA100000000000000000003 /* PomodoroEngine */; };
 /* End PBXBuildFile section */
-
 /* Begin PBXFileReference section */
 		DD49A2522FA9F120002F23A2 /* pomodoro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = pomodoro.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DD49A25F2FA9F121002F23A2 /* pomodoroTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = pomodoroTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -283,7 +282,6 @@
 			relativePath = Packages/Core;
 		};
 /* End XCLocalSwiftPackageReference section */
-
 /* Begin XCBuildConfiguration section */
 		DD49A2712FA9F121002F23A2 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -550,7 +548,6 @@
 			productName = PomodoroEngine;
 		};
 /* End XCSwiftPackageProductDependency section */
-
 /* Begin XCConfigurationList section */
 		DD49A24D2FA9F120002F23A2 /* Build configuration list for PBXProject "pomodoro" */ = {
 			isa = XCConfigurationList;
