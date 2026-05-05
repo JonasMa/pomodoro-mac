@@ -162,7 +162,7 @@ private extension PomodoroEngine {
         case let .work(remaining):
             var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
             _ = engine.handle(.start)
-            if case .work(let current) = engine.state, current > remaining {
+            if case let .work(current) = engine.state, current > remaining {
                 for _ in stride(from: current, to: remaining, by: -1) {
                     _ = engine.handle(.tick)
                 }
@@ -178,7 +178,7 @@ private extension PomodoroEngine {
             if !locked {
                 _ = engine.handle(.screenUnlocked)
             }
-            if case .breakRunning(let current, let currentLocked) = engine.state, current > remaining {
+            if case let .breakRunning(current, currentLocked) = engine.state, current > remaining {
                 XCTAssertEqual(currentLocked, locked)
                 for _ in stride(from: current, to: remaining, by: -1) {
                     _ = engine.handle(.tick)
