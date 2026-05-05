@@ -30,7 +30,7 @@ final class MenuBarController: NSObject {
         switch state {
         case .idle, .done:
             return ""
-        case .work(let remaining):
+        case let .work(remaining):
             let minutes = remaining / 60
             let seconds = remaining % 60
             return String(format: " %02d:%02d", minutes, seconds)
@@ -45,7 +45,7 @@ final class MenuBarController: NSObject {
             let item = NSMenuItem(title: "Start Work", action: #selector(startWork), keyEquivalent: "")
             item.target = self
             menu.addItem(item)
-        case .work(let remaining):
+        case let .work(remaining):
             let minutes = remaining / 60
             let seconds = remaining % 60
             let title = String(format: "Working - %02d:%02d", minutes, seconds)

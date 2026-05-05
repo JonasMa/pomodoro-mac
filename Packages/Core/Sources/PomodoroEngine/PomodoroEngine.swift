@@ -30,7 +30,7 @@ public struct PomodoroEngine: Sendable {
             state = .work(remaining: workDuration)
             return []
 
-        case (.work(let remaining), .tick):
+        case let (.work(remaining), .tick):
             if remaining <= 1 {
                 state = .done
                 return [.lockScreen]

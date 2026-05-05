@@ -30,13 +30,7 @@ final class AppCoordinator {
     }
 
     private func syncTimer() {
-        let shouldRun: Bool
-        switch engine.state {
-        case .idle, .done:
-            shouldRun = false
-        case .work:
-            shouldRun = true
-        }
+        let shouldRun = if case .work = engine.state { true } else { false }
 
         if shouldRun, tickTimer == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
