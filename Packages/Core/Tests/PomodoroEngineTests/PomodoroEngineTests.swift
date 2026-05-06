@@ -11,20 +11,55 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(effects, [])
     }
 
-    func test_workCompletion_startsLockedBreakAndEmitsLock() {
+    func test_workCompletion_transitionsToExpiredWorkWithoutEffects() {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 2)
         _ = engine.handle(.start)
 
         let effects = engine.handle(.tick)
 
+        XCTAssertEqual(engine.state, .work(remaining: 0))
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_expiredWorkWithActiveMeeting_waitsWithoutLocking() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 2)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+
+        let effects = engine.handle(.meetingActive(true))
+
+        XCTAssertEqual(engine.state, .awaitingMeetingEnd)
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_expiredWorkWithoutMeeting_startsLockedBreakAndEmitsLock() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 2)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+
+        let effects = engine.handle(.meetingActive(false))
+
         XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: true))
         XCTAssertEqual(effects, [.lockScreen])
+    }
+
+    func test_meetingEnd_startsUnlockedBreak() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 2)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(true))
+
+        let effects = engine.handle(.meetingActive(false))
+
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: false))
+        XCTAssertEqual(effects, [])
     }
 
     func test_breakTick_decrementsRemaining() {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 3, longBreakDuration: 3)
         _ = engine.handle(.start)
         _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
 
         let effects = engine.handle(.tick)
 
@@ -36,6 +71,7 @@ final class PomodoroEngineTests: XCTestCase {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 1, longBreakDuration: 1)
         _ = engine.handle(.start)
         _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
 
         let effects = engine.handle(.tick)
 
@@ -45,12 +81,7 @@ final class PomodoroEngineTests: XCTestCase {
 
     func test_unlockFromBreakElapsedAwaitingUnlock_startsFreshWorkBlock() {
         var engine = PomodoroEngine(workDuration: 4, shortBreakDuration: 1, longBreakDuration: 1)
-        _ = engine.handle(.start)
-        _ = engine.handle(.tick)
-        _ = engine.handle(.tick)
-        _ = engine.handle(.tick)
-        _ = engine.handle(.tick)
-        _ = engine.handle(.tick)
+        runUntilBreakElapsedAwaitingUnlock(&engine)
 
         let effects = engine.handle(.screenUnlocked)
 
@@ -62,6 +93,7 @@ final class PomodoroEngineTests: XCTestCase {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 3, longBreakDuration: 3)
         _ = engine.handle(.start)
         _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
 
         let effects = engine.handle(.screenUnlocked)
 
@@ -76,6 +108,7 @@ final class PomodoroEngineTests: XCTestCase {
         _ = engine.handle(.tick)
         _ = engine.handle(.tick)
         _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
         _ = engine.handle(.screenUnlocked)
 
         let effects = engine.handle(.tick)
@@ -90,9 +123,15 @@ final class PomodoroEngineTests: XCTestCase {
 
         let workEffects = engine.handle(.tick)
 
+        XCTAssertEqual(engine.state, .work(remaining: 0))
+        XCTAssertEqual(engine.cyclePosition, 0)
+        XCTAssertEqual(workEffects, [])
+
+        let meetingEffects = engine.handle(.meetingActive(false))
+
         XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: true))
         XCTAssertEqual(engine.cyclePosition, 0)
-        XCTAssertEqual(workEffects, [.lockScreen])
+        XCTAssertEqual(meetingEffects, [.lockScreen])
 
         _ = engine.handle(.screenUnlocked)
         _ = engine.handle(.tick)
@@ -120,11 +159,16 @@ final class PomodoroEngineTests: XCTestCase {
         runFullCycle(&engine, breakDurationToExpect: 3)
         runFullCycle(&engine, breakDurationToExpect: 3)
 
-        let effects = engine.handle(.tick)
+        let workEffects = engine.handle(.tick)
+
+        XCTAssertEqual(engine.state, .work(remaining: 0))
+        XCTAssertEqual(workEffects, [])
+
+        let meetingEffects = engine.handle(.meetingActive(false))
 
         XCTAssertEqual(engine.state, .breakRunning(remaining: 9, locked: true))
         XCTAssertEqual(engine.cyclePosition, 3)
-        XCTAssertEqual(effects, [.lockScreen])
+        XCTAssertEqual(meetingEffects, [.lockScreen])
     }
 
     func test_cyclePositionResetsAfterFourthBreak() {
@@ -135,6 +179,7 @@ final class PomodoroEngineTests: XCTestCase {
         runFullCycle(&engine, breakDurationToExpect: 3)
 
         _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
         XCTAssertEqual(engine.state, .breakRunning(remaining: 9, locked: true))
 
         _ = engine.handle(.screenUnlocked)
@@ -145,61 +190,45 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .work(remaining: 1))
         XCTAssertEqual(engine.cyclePosition, 0)
 
-        let effects = engine.handle(.tick)
+        let workEffects = engine.handle(.tick)
+
+        XCTAssertEqual(engine.state, .work(remaining: 0))
+        XCTAssertEqual(workEffects, [])
+
+        let meetingEffects = engine.handle(.meetingActive(false))
 
         XCTAssertEqual(engine.state, .breakRunning(remaining: 3, locked: true))
-        XCTAssertEqual(effects, [.lockScreen])
+        XCTAssertEqual(meetingEffects, [.lockScreen])
     }
 
-    func test_unrelatedEvents_areNoOpsInEachState() {
-        assertNoOp(
-            state: .idle,
-            event: .tick,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .idle,
-            event: .screenUnlocked,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .work(remaining: 3),
-            event: .start,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .work(remaining: 3),
-            event: .screenUnlocked,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .breakRunning(remaining: 2, locked: true),
-            event: .start,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .breakRunning(remaining: 2, locked: false),
-            event: .screenUnlocked,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .breakElapsedAwaitingUnlock,
-            event: .tick,
-            workDuration: 4,
-            breakDuration: 2
-        )
-        assertNoOp(
-            state: .breakElapsedAwaitingUnlock,
-            event: .start,
-            workDuration: 4,
-            breakDuration: 2
-        )
+    func test_idleState_ignoresUnrelatedEvents() {
+        assertNoOp(state: .idle, event: .tick, workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .idle, event: .meetingActive(true), workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .idle, event: .screenUnlocked, workDuration: 4, breakDuration: 2)
+    }
+
+    func test_workState_ignoresUnrelatedEvents() {
+        assertNoOp(state: .work(remaining: 3), event: .start, workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .work(remaining: 3), event: .meetingActive(false), workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .work(remaining: 3), event: .screenUnlocked, workDuration: 4, breakDuration: 2)
+    }
+
+    func test_awaitingMeetingEnd_ignoresUnrelatedEvents() {
+        assertNoOp(state: .awaitingMeetingEnd, event: .tick, workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .awaitingMeetingEnd, event: .start, workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .awaitingMeetingEnd, event: .screenUnlocked, workDuration: 4, breakDuration: 2)
+    }
+
+    func test_breakRunning_ignoresUnrelatedEvents() {
+        assertNoOp(state: .breakRunning(remaining: 2, locked: true), event: .start, workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .breakRunning(remaining: 2, locked: true), event: .meetingActive(false), workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .breakRunning(remaining: 2, locked: false), event: .screenUnlocked, workDuration: 4, breakDuration: 2)
+    }
+
+    func test_breakElapsedAwaitingUnlock_ignoresUnrelatedEvents() {
+        assertNoOp(state: .breakElapsedAwaitingUnlock, event: .tick, workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .breakElapsedAwaitingUnlock, event: .meetingActive(true), workDuration: 4, breakDuration: 2)
+        assertNoOp(state: .breakElapsedAwaitingUnlock, event: .start, workDuration: 4, breakDuration: 2)
     }
 
     private func assertNoOp(
@@ -233,8 +262,12 @@ final class PomodoroEngineTests: XCTestCase {
             _ = engine.handle(.start)
         }
 
-        while case .work = engine.state {
+        while case let .work(remaining) = engine.state, remaining > 0 {
             _ = engine.handle(.tick)
+        }
+
+        if case .work(remaining: 0) = engine.state {
+            _ = engine.handle(.meetingActive(false))
         }
 
         XCTAssertEqual(
@@ -252,6 +285,17 @@ final class PomodoroEngineTests: XCTestCase {
 
         XCTAssertEqual(engine.state, .work(remaining: engine.workDuration), file: file, line: line)
     }
+
+    private func runUntilBreakElapsedAwaitingUnlock(_ engine: inout PomodoroEngine) {
+        _ = engine.handle(.start)
+        while case let .work(remaining) = engine.state, remaining > 0 {
+            _ = engine.handle(.tick)
+        }
+        _ = engine.handle(.meetingActive(false))
+        while engine.state != .breakElapsedAwaitingUnlock {
+            _ = engine.handle(.tick)
+        }
+    }
 }
 
 private extension PomodoroEngine {
@@ -265,6 +309,8 @@ private extension PomodoroEngine {
             )
         case let .work(remaining):
             self = forcedWork(remaining: remaining)
+        case .awaitingMeetingEnd:
+            self = forcedAwaitingMeetingEnd()
         case let .breakRunning(remaining, locked):
             self = forcedBreakRunning(remaining: remaining, locked: locked)
         case .breakElapsedAwaitingUnlock:
@@ -287,16 +333,15 @@ private extension PomodoroEngine {
         return engine
     }
 
+    private func forcedAwaitingMeetingEnd() -> PomodoroEngine {
+        var engine = forcedWork(remaining: 0)
+        _ = engine.handle(.meetingActive(true))
+        return engine
+    }
+
     private func forcedBreakRunning(remaining: Int, locked: Bool) -> PomodoroEngine {
-        var engine = PomodoroEngine(
-            workDuration: workDuration,
-            shortBreakDuration: shortBreakDuration,
-            longBreakDuration: longBreakDuration
-        )
-        _ = engine.handle(.start)
-        while case .work = engine.state {
-            _ = engine.handle(.tick)
-        }
+        var engine = forcedWork(remaining: 0)
+        _ = engine.handle(.meetingActive(false))
         if !locked {
             _ = engine.handle(.screenUnlocked)
         }
@@ -310,12 +355,8 @@ private extension PomodoroEngine {
     }
 
     private func forcedBreakElapsedAwaitingUnlock() -> PomodoroEngine {
-        var engine = PomodoroEngine(
-            workDuration: workDuration,
-            shortBreakDuration: shortBreakDuration,
-            longBreakDuration: longBreakDuration
-        )
-        _ = engine.handle(.start)
+        var engine = forcedWork(remaining: 0)
+        _ = engine.handle(.meetingActive(false))
         while engine.state != .breakElapsedAwaitingUnlock {
             _ = engine.handle(.tick)
         }

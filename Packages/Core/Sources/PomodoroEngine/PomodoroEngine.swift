@@ -3,6 +3,7 @@ import Foundation
 public enum PomodoroState: Equatable, Sendable {
     case idle
     case work(remaining: Int)
+    case awaitingMeetingEnd
     case breakRunning(remaining: Int, locked: Bool)
     case breakElapsedAwaitingUnlock
 }
@@ -10,6 +11,7 @@ public enum PomodoroState: Equatable, Sendable {
 public enum PomodoroEvent: Equatable, Sendable {
     case start
     case tick
+    case meetingActive(Bool)
     case screenUnlocked
 }
 
@@ -44,29 +46,16 @@ public struct PomodoroEngine: Sendable {
             return []
 
         case let (.work(remaining), .tick):
-            if remaining <= 1 {
-                let nextBreakDuration = cyclePosition + 1 == 4 ? longBreakDuration : shortBreakDuration
-                state = .breakRunning(remaining: nextBreakDuration, locked: true)
-                return [.lockScreen]
-            }
+            return handleWorkTick(remaining: remaining)
 
-            state = .work(remaining: remaining - 1)
-            return []
+        case let (.work(remaining: 0), .meetingActive(active)):
+            return handleExpiredWorkMeeting(isActive: active)
+
+        case let (.awaitingMeetingEnd, .meetingActive(active)):
+            return handleAwaitingMeetingEnd(isActive: active)
 
         case let (.breakRunning(remaining, locked), .tick):
-            if remaining <= 1 {
-                cyclePosition = (cyclePosition + 1) % 4
-                if locked {
-                    state = .breakElapsedAwaitingUnlock
-                    return [.playBreakEndedSound, .postLockScreenNotification]
-                }
-
-                state = .work(remaining: workDuration)
-                return []
-            }
-
-            state = .breakRunning(remaining: remaining - 1, locked: locked)
-            return []
+            return handleBreakTick(remaining: remaining, locked: locked)
 
         case let (.breakRunning(remaining, true), .screenUnlocked):
             state = .breakRunning(remaining: remaining, locked: false)
@@ -79,5 +68,58 @@ public struct PomodoroEngine: Sendable {
         default:
             return []
         }
+    }
+
+    private mutating func handleWorkTick(remaining: Int) -> [PomodoroEffect] {
+        guard remaining > 0 else {
+            return []
+        }
+
+        if remaining == 1 {
+            state = .work(remaining: 0)
+            return []
+        }
+
+        state = .work(remaining: remaining - 1)
+        return []
+    }
+
+    private mutating func handleExpiredWorkMeeting(isActive: Bool) -> [PomodoroEffect] {
+        if isActive {
+            state = .awaitingMeetingEnd
+            return []
+        }
+
+        state = .breakRunning(remaining: nextBreakDuration, locked: true)
+        return [.lockScreen]
+    }
+
+    private mutating func handleAwaitingMeetingEnd(isActive: Bool) -> [PomodoroEffect] {
+        if isActive {
+            return []
+        }
+
+        state = .breakRunning(remaining: nextBreakDuration, locked: false)
+        return []
+    }
+
+    private mutating func handleBreakTick(remaining: Int, locked: Bool) -> [PomodoroEffect] {
+        if remaining <= 1 {
+            cyclePosition = (cyclePosition + 1) % 4
+            if locked {
+                state = .breakElapsedAwaitingUnlock
+                return [.playBreakEndedSound, .postLockScreenNotification]
+            }
+
+            state = .work(remaining: workDuration)
+            return []
+        }
+
+        state = .breakRunning(remaining: remaining - 1, locked: locked)
+        return []
+    }
+
+    private var nextBreakDuration: Int {
+        cyclePosition + 1 == 4 ? longBreakDuration : shortBreakDuration
     }
 }

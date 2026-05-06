@@ -32,6 +32,8 @@ final class MenuBarController: NSObject, MenuRendering {
             return ""
         case let .work(remaining):
             return " \(formattedTime(remaining))"
+        case .awaitingMeetingEnd:
+            return " \(formattedTime(0))"
         case let .breakRunning(remaining, _):
             return " B \(formattedTime(remaining))"
         case .breakElapsedAwaitingUnlock:
@@ -50,6 +52,9 @@ final class MenuBarController: NSObject, MenuRendering {
         case let .work(remaining):
             let title = "Working - \(formattedTime(remaining))"
             menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
+        case .awaitingMeetingEnd:
+            menu.addItem(NSMenuItem(title: "Working - \(formattedTime(0))", action: nil, keyEquivalent: ""))
             menu.addItem(cycleItem(for: cyclePosition))
         case let .breakRunning(remaining, locked):
             let prefix = locked ? "Break (Locked)" : "Break"
