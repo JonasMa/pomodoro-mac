@@ -22,11 +22,18 @@ public enum PomodoroEffect: Equatable, Sendable {
 public struct PomodoroEngine: Sendable {
     public private(set) var state: PomodoroState
     public let workDuration: Int
-    public let breakDuration: Int
+    public let shortBreakDuration: Int
+    public let longBreakDuration: Int
+    public private(set) var cyclePosition: Int = 0
 
-    public init(workDuration: Int = 25 * 60, breakDuration: Int = 5 * 60) {
+    public init(
+        workDuration: Int = 25 * 60,
+        shortBreakDuration: Int = 5 * 60,
+        longBreakDuration: Int = 15 * 60
+    ) {
         self.workDuration = workDuration
-        self.breakDuration = breakDuration
+        self.shortBreakDuration = shortBreakDuration
+        self.longBreakDuration = longBreakDuration
         state = .idle
     }
 
@@ -38,7 +45,8 @@ public struct PomodoroEngine: Sendable {
 
         case let (.work(remaining), .tick):
             if remaining <= 1 {
-                state = .breakRunning(remaining: breakDuration, locked: true)
+                let nextBreakDuration = cyclePosition + 1 == 4 ? longBreakDuration : shortBreakDuration
+                state = .breakRunning(remaining: nextBreakDuration, locked: true)
                 return [.lockScreen]
             }
 
@@ -47,6 +55,7 @@ public struct PomodoroEngine: Sendable {
 
         case let (.breakRunning(remaining, locked), .tick):
             if remaining <= 1 {
+                cyclePosition = (cyclePosition + 1) % 4
                 if locked {
                     state = .breakElapsedAwaitingUnlock
                     return [.playBreakEndedSound, .postLockScreenNotification]
