@@ -1,5 +1,5 @@
-import Foundation
 import CoreMediaIO
+import Foundation
 
 public final class MeetingDetector {
     private let source: any CameraStateSourcing
@@ -35,12 +35,12 @@ public final class MeetingDetector {
         pollingHandle = scheduler.schedule(every: interval) { [weak self] in
             guard let self else { return }
 
-            let nextValue = self.isMeetingActive
-            guard nextValue != self.lastPolledValue else {
+            let nextValue = isMeetingActive
+            guard nextValue != lastPolledValue else {
                 return
             }
 
-            self.lastPolledValue = nextValue
+            lastPolledValue = nextValue
             onChange(nextValue)
         }
     }
