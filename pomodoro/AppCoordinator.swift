@@ -3,12 +3,13 @@ import PomodoroEngine
 
 protocol PomodoroEngineDriving: AnyObject {
     var state: PomodoroState { get }
+    var cyclePosition: Int { get }
     func handle(_ event: PomodoroEvent) -> [PomodoroEffect]
 }
 
 protocol MenuRendering: AnyObject {
     var onStart: () -> Void { get set }
-    func render(state: PomodoroState)
+    func render(state: PomodoroState, cyclePosition: Int)
 }
 
 protocol ScreenLocking {
@@ -35,6 +36,10 @@ final class EngineDriver: PomodoroEngineDriving {
 
     var state: PomodoroState {
         engine.state
+    }
+
+    var cyclePosition: Int {
+        engine.cyclePosition
     }
 
     init(engine: PomodoroEngine = PomodoroEngine()) {
@@ -97,7 +102,7 @@ final class AppCoordinator {
         }
 
         notifier.requestAuthorization()
-        menuBar.render(state: engine.state)
+        menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
         syncTimer()
     }
 
@@ -110,7 +115,7 @@ final class AppCoordinator {
         for effect in effects {
             apply(effect)
         }
-        menuBar.render(state: engine.state)
+        menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
         syncTimer()
     }
 

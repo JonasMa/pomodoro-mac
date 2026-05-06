@@ -18,12 +18,12 @@ final class MenuBarController: NSObject, MenuRendering {
             button.imagePosition = .imageLeft
         }
 
-        render(state: .idle)
+        render(state: .idle, cyclePosition: 0)
     }
 
-    func render(state: PomodoroState) {
+    func render(state: PomodoroState, cyclePosition: Int) {
         statusItem.button?.title = label(for: state)
-        statusItem.menu = buildMenu(for: state)
+        statusItem.menu = buildMenu(for: state, cyclePosition: cyclePosition)
     }
 
     private func label(for state: PomodoroState) -> String {
@@ -39,7 +39,7 @@ final class MenuBarController: NSObject, MenuRendering {
         }
     }
 
-    private func buildMenu(for state: PomodoroState) -> NSMenu {
+    private func buildMenu(for state: PomodoroState, cyclePosition: Int) -> NSMenu {
         let menu = NSMenu()
 
         switch state {
@@ -50,12 +50,15 @@ final class MenuBarController: NSObject, MenuRendering {
         case let .work(remaining):
             let title = "Working - \(formattedTime(remaining))"
             menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
         case let .breakRunning(remaining, locked):
             let prefix = locked ? "Break (Locked)" : "Break"
             let title = "\(prefix) - \(formattedTime(remaining))"
             menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
         case .breakElapsedAwaitingUnlock:
             menu.addItem(NSMenuItem(title: "Break over - unlock to start work", action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
         }
 
         menu.addItem(.separator())
@@ -71,6 +74,16 @@ final class MenuBarController: NSObject, MenuRendering {
 
     @objc private func startWork() {
         onStart()
+    }
+
+    private func cycleItem(for cyclePosition: Int) -> NSMenuItem {
+        let item = NSMenuItem(
+            title: "Cycle \(cyclePosition + 1)/4 to long break",
+            action: nil,
+            keyEquivalent: ""
+        )
+        item.isEnabled = false
+        return item
     }
 
     private func formattedTime(_ remaining: Int) -> String {

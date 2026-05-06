@@ -7,12 +7,12 @@ import UserNotifications
 
 struct AppCoordinatorTests {
     @Test func screenUnlockedIsForwardedToEngine() {
-        let engine = FakeEngine(initialState: .breakElapsedAwaitingUnlock) { event, _ in
+        let engine = FakeEngine(initialState: .breakElapsedAwaitingUnlock) { event, _, cyclePosition in
             switch event {
             case .screenUnlocked:
-                return (.work(remaining: 5), [])
+                return (.work(remaining: 5), cyclePosition, [])
             default:
-                return (.breakElapsedAwaitingUnlock, [])
+                return (.breakElapsedAwaitingUnlock, cyclePosition, [])
             }
         }
         let menu = FakeMenuBar()
@@ -34,17 +34,18 @@ struct AppCoordinatorTests {
 
         #expect(engine.handledEvents == [.screenUnlocked])
         #expect(menu.renderedStates == [.breakElapsedAwaitingUnlock, .work(remaining: 5)])
+        #expect(menu.renderedCyclePositions == [0, 0])
         #expect(tickScheduler.startCount == 1)
         withExtendedLifetime(coordinator) {}
     }
 
     @Test func breakEndedEffectsCallNotifier() {
-        let engine = FakeEngine(initialState: .breakRunning(remaining: 1, locked: true)) { event, _ in
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 1, locked: true)) { event, _, cyclePosition in
             switch event {
             case .tick:
-                return (.breakElapsedAwaitingUnlock, [.playBreakEndedSound, .postLockScreenNotification])
+                return (.breakElapsedAwaitingUnlock, cyclePosition, [.playBreakEndedSound, .postLockScreenNotification])
             default:
-                return (.breakRunning(remaining: 1, locked: true), [])
+                return (.breakRunning(remaining: 1, locked: true), cyclePosition, [])
             }
         }
         let menu = FakeMenuBar()
@@ -70,18 +71,18 @@ struct AppCoordinatorTests {
     }
 
     @Test func tickSchedulingStartsAndStopsForRelevantStates() {
-        let engine = FakeEngine(initialState: .idle) { event, state in
+        let engine = FakeEngine(initialState: .idle) { event, state, cyclePosition in
             switch (state, event) {
             case (.idle, .start):
-                return (.work(remaining: 2), [])
+                return (.work(remaining: 2), cyclePosition, [])
             case (.work(remaining: 2), .tick):
-                return (.breakRunning(remaining: 1, locked: true), [.lockScreen])
+                return (.breakRunning(remaining: 1, locked: true), cyclePosition, [.lockScreen])
             case (.breakRunning(remaining: 1, locked: true), .tick):
-                return (.breakElapsedAwaitingUnlock, [.playBreakEndedSound, .postLockScreenNotification])
+                return (.breakElapsedAwaitingUnlock, cyclePosition + 1, [.playBreakEndedSound, .postLockScreenNotification])
             case (.breakElapsedAwaitingUnlock, .screenUnlocked):
-                return (.work(remaining: 2), [])
+                return (.work(remaining: 2), cyclePosition, [])
             default:
-                return (state, [])
+                return (state, cyclePosition, [])
             }
         }
         let menu = FakeMenuBar()
@@ -118,6 +119,32 @@ struct AppCoordinatorTests {
         unlockObserver.emitUnlock()
         #expect(tickScheduler.startCount == 2)
         #expect(tickScheduler.stopCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func cyclePositionIsForwardedToMenuRendering() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 1, locked: true)) { event, _, cyclePosition in
+            switch event {
+            case .tick:
+                return (.breakElapsedAwaitingUnlock, cyclePosition + 1, [])
+            default:
+                return (.breakRunning(remaining: 1, locked: true), cyclePosition, [])
+            }
+        }
+        let menu = FakeMenuBar()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: menu,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(menu.renderedStates.last == .breakElapsedAwaitingUnlock)
+        #expect(menu.renderedCyclePositions.last == 1)
         withExtendedLifetime(coordinator) {}
     }
 
@@ -212,23 +239,27 @@ struct AppCoordinatorTests {
 
 private final class FakeEngine: PomodoroEngineDriving {
     var state: PomodoroState
+    var cyclePosition: Int
     var handledEvents: [PomodoroEvent] = []
-    private let transition: (PomodoroEvent, PomodoroState) -> (PomodoroState, [PomodoroEffect])
+    private let transition: (PomodoroEvent, PomodoroState, Int) -> (PomodoroState, Int, [PomodoroEffect])
 
     init(
         initialState: PomodoroState,
-        transition: @escaping (PomodoroEvent, PomodoroState) -> (PomodoroState, [PomodoroEffect]) = { _, state in
-            (state, [])
+        cyclePosition: Int = 0,
+        transition: @escaping (PomodoroEvent, PomodoroState, Int) -> (PomodoroState, Int, [PomodoroEffect]) = { _, state, cyclePosition in
+            (state, cyclePosition, [])
         }
     ) {
         state = initialState
+        self.cyclePosition = cyclePosition
         self.transition = transition
     }
 
     func handle(_ event: PomodoroEvent) -> [PomodoroEffect] {
         handledEvents.append(event)
-        let (nextState, effects) = transition(event, state)
+        let (nextState, nextCyclePosition, effects) = transition(event, state, cyclePosition)
         state = nextState
+        cyclePosition = nextCyclePosition
         return effects
     }
 }
@@ -236,9 +267,11 @@ private final class FakeEngine: PomodoroEngineDriving {
 private final class FakeMenuBar: MenuRendering {
     var onStart: () -> Void = {}
     var renderedStates: [PomodoroState] = []
+    var renderedCyclePositions: [Int] = []
 
-    func render(state: PomodoroState) {
+    func render(state: PomodoroState, cyclePosition: Int) {
         renderedStates.append(state)
+        renderedCyclePositions.append(cyclePosition)
     }
 }
 
