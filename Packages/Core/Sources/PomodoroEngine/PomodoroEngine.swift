@@ -3,6 +3,7 @@ import Foundation
 public enum PomodoroState: Equatable, Sendable {
     case idle
     case work(remaining: Int)
+    case awaitingMeetingEnd
     case breakRunning(remaining: Int, locked: Bool)
     case breakElapsedAwaitingUnlock
 }
@@ -10,6 +11,7 @@ public enum PomodoroState: Equatable, Sendable {
 public enum PomodoroEvent: Equatable, Sendable {
     case start
     case tick
+    case meetingActive(Bool)
     case screenUnlocked
 }
 
@@ -44,13 +46,31 @@ public struct PomodoroEngine: Sendable {
             return []
 
         case let (.work(remaining), .tick):
-            if remaining <= 1 {
-                let nextBreakDuration = cyclePosition + 1 == 4 ? longBreakDuration : shortBreakDuration
-                state = .breakRunning(remaining: nextBreakDuration, locked: true)
-                return [.lockScreen]
+            guard remaining > 0 else {
+                return []
+            }
+
+            if remaining == 1 {
+                state = .work(remaining: 0)
+                return []
             }
 
             state = .work(remaining: remaining - 1)
+            return []
+
+        case (.work(remaining: 0), .meetingActive(true)):
+            state = .awaitingMeetingEnd
+            return []
+
+        case (.work(remaining: 0), .meetingActive(false)):
+            state = .breakRunning(remaining: nextBreakDuration, locked: true)
+            return [.lockScreen]
+
+        case (.awaitingMeetingEnd, .meetingActive(true)):
+            return []
+
+        case (.awaitingMeetingEnd, .meetingActive(false)):
+            state = .breakRunning(remaining: nextBreakDuration, locked: false)
             return []
 
         case let (.breakRunning(remaining, locked), .tick):
@@ -79,5 +99,9 @@ public struct PomodoroEngine: Sendable {
         default:
             return []
         }
+    }
+
+    private var nextBreakDuration: Int {
+        cyclePosition + 1 == 4 ? longBreakDuration : shortBreakDuration
     }
 }

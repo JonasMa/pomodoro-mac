@@ -70,6 +70,138 @@ struct AppCoordinatorTests {
         withExtendedLifetime(coordinator) {}
     }
 
+    @Test func expiredWorkQueriesMeetingDetectorBeforeRenderOrLock() {
+        let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.work(remaining: 1), .tick):
+                return (.work(remaining: 0), cyclePosition, [])
+            case (.work(remaining: 0), .meetingActive(false)):
+                return (.breakRunning(remaining: 2, locked: true), cyclePosition, [.lockScreen])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let eventLog = EventLog()
+        let menu = FakeMenuBar()
+        menu.onRender = { _ in eventLog.append("render") }
+        let screenLocker = FakeScreenLocker()
+        screenLocker.onLock = { eventLog.append("lock") }
+        let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: false)
+        meetingDetector.onQuery = { eventLog.append("query") }
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: menu,
+            screenLocker: screenLocker,
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler(),
+            meetingDetector: meetingDetector
+        )
+
+        eventLog.reset()
+        coordinator.handle(.tick)
+
+        #expect(engine.handledEvents == [.tick, .meetingActive(false)])
+        #expect(eventLog.values == ["query", "lock", "render"])
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func activeMeetingAtExpiry_doesNotLockAndStartsPolling() {
+        let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.work(remaining: 1), .tick):
+                return (.work(remaining: 0), cyclePosition, [])
+            case (.work(remaining: 0), .meetingActive(true)):
+                return (.awaitingMeetingEnd, cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let screenLocker = FakeScreenLocker()
+        let tickScheduler = FakeTickScheduler()
+        let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: true)
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            screenLocker: screenLocker,
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: tickScheduler,
+            meetingDetector: meetingDetector
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(engine.handledEvents == [.tick, .meetingActive(true)])
+        #expect(screenLocker.lockCount == 0)
+        #expect(meetingDetector.startPollingCount == 1)
+        #expect(meetingDetector.lastPollingInterval == 2.0)
+        #expect(tickScheduler.stopCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func pollingCallbackToFalse_exitsWaitingAndStopsPolling() {
+        let engine = FakeEngine(initialState: .awaitingMeetingEnd) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingMeetingEnd, .meetingActive(false)):
+                return (.breakRunning(remaining: 2, locked: false), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let tickScheduler = FakeTickScheduler()
+        let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: true)
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: tickScheduler,
+            meetingDetector: meetingDetector
+        )
+
+        #expect(meetingDetector.startPollingCount == 1)
+        #expect(tickScheduler.startCount == 0)
+
+        meetingDetector.emitChange(false)
+
+        #expect(engine.handledEvents == [.meetingActive(false)])
+        #expect(meetingDetector.stopPollingCount == 1)
+        #expect(tickScheduler.startCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func inactiveMeetingAtExpiry_locksExactlyOnce() {
+        let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.work(remaining: 1), .tick):
+                return (.work(remaining: 0), cyclePosition, [])
+            case (.work(remaining: 0), .meetingActive(false)):
+                return (.breakRunning(remaining: 2, locked: true), cyclePosition, [.lockScreen])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let screenLocker = FakeScreenLocker()
+        let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: false)
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            screenLocker: screenLocker,
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler(),
+            meetingDetector: meetingDetector
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(screenLocker.lockCount == 1)
+        #expect(meetingDetector.startPollingCount == 0)
+        withExtendedLifetime(coordinator) {}
+    }
+
     @Test func tickSchedulingStartsAndStopsForRelevantStates() {
         let engine = FakeEngine(initialState: .idle) { event, state, cyclePosition in
             switch (state, event) {
@@ -145,6 +277,25 @@ struct AppCoordinatorTests {
 
         #expect(menu.renderedStates.last == .breakElapsedAwaitingUnlock)
         #expect(menu.renderedCyclePositions.last == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func awaitingMeetingEndDoesNotStartTickTimer() {
+        let engine = FakeEngine(initialState: .awaitingMeetingEnd)
+        let tickScheduler = FakeTickScheduler()
+        let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: true)
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: tickScheduler,
+            meetingDetector: meetingDetector
+        )
+
+        #expect(tickScheduler.startCount == 0)
+        #expect(meetingDetector.startPollingCount == 1)
         withExtendedLifetime(coordinator) {}
     }
 
@@ -268,18 +419,22 @@ private final class FakeMenuBar: MenuRendering {
     var onStart: () -> Void = {}
     var renderedStates: [PomodoroState] = []
     var renderedCyclePositions: [Int] = []
+    var onRender: ((PomodoroState) -> Void)?
 
     func render(state: PomodoroState, cyclePosition: Int) {
         renderedStates.append(state)
         renderedCyclePositions.append(cyclePosition)
+        onRender?(state)
     }
 }
 
 private final class FakeScreenLocker: ScreenLocking {
     private(set) var lockCount = 0
+    var onLock: (() -> Void)?
 
     func lockScreen() {
         lockCount += 1
+        onLock?()
     }
 }
 
@@ -322,6 +477,39 @@ private final class FakeTickScheduler: TickScheduling {
     func stop() {
         stopCount += 1
         onTick = nil
+    }
+}
+
+private final class FakeMeetingDetector: MeetingDetecting {
+    var isMeetingActiveValue: Bool
+    private(set) var startPollingCount = 0
+    private(set) var stopPollingCount = 0
+    private(set) var lastPollingInterval: TimeInterval?
+    var onQuery: (() -> Void)?
+    private var onChange: ((Bool) -> Void)?
+
+    init(isMeetingActiveValue: Bool) {
+        self.isMeetingActiveValue = isMeetingActiveValue
+    }
+
+    var isMeetingActive: Bool {
+        onQuery?()
+        return isMeetingActiveValue
+    }
+
+    func startPolling(every interval: TimeInterval, onChange: @escaping (Bool) -> Void) {
+        startPollingCount += 1
+        lastPollingInterval = interval
+        self.onChange = onChange
+    }
+
+    func stopPolling() {
+        stopPollingCount += 1
+        onChange = nil
+    }
+
+    func emitChange(_ isActive: Bool) {
+        onChange?(isActive)
     }
 }
 
@@ -395,5 +583,17 @@ private final class Counter {
 
     func increment() {
         value += 1
+    }
+}
+
+private final class EventLog {
+    private(set) var values: [String] = []
+
+    func append(_ value: String) {
+        values.append(value)
+    }
+
+    func reset() {
+        values.removeAll()
     }
 }

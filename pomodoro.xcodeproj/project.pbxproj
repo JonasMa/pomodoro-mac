@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DDA100000000000000000004 /* MeetingDetector in Frameworks */ = {isa = PBXBuildFile; productRef = DDA100000000000000000005 /* MeetingDetector */; };
 		DDA100000000000000000001 /* PomodoroEngine in Frameworks */ = {isa = PBXBuildFile; productRef = DDA100000000000000000003 /* PomodoroEngine */; };
 /* End PBXBuildFile section */
 
@@ -56,6 +57,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DDA100000000000000000004 /* MeetingDetector in Frameworks */,
 				DDA100000000000000000001 /* PomodoroEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -117,6 +119,7 @@
 			);
 			name = pomodoro;
 			packageProductDependencies = (
+				DDA100000000000000000005 /* MeetingDetector */,
 				DDA100000000000000000003 /* PomodoroEngine */,
 			);
 			productName = pomodoro;
@@ -585,6 +588,11 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		DDA100000000000000000005 /* MeetingDetector */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DDA100000000000000000002 /* XCLocalSwiftPackageReference "Packages/Core" */;
+			productName = MeetingDetector;
+		};
 		DDA100000000000000000003 /* PomodoroEngine */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = DDA100000000000000000002 /* XCLocalSwiftPackageReference "Packages/Core" */;

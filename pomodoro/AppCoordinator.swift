@@ -1,4 +1,5 @@
 import Foundation
+import MeetingDetector
 import PomodoroEngine
 
 protocol PomodoroEngineDriving: AnyObject {
@@ -29,6 +30,12 @@ protocol UnlockObserving: AnyObject {
 protocol TickScheduling {
     func start(_ onTick: @escaping () -> Void)
     func stop()
+}
+
+protocol MeetingDetecting: AnyObject {
+    var isMeetingActive: Bool { get }
+    func startPolling(every interval: TimeInterval, onChange: @escaping (Bool) -> Void)
+    func stopPolling()
 }
 
 final class EngineDriver: PomodoroEngineDriving {
@@ -70,6 +77,26 @@ final class RunLoopTickScheduler: TickScheduling {
     }
 }
 
+final class SystemMeetingDetector: MeetingDetecting {
+    private let detector: MeetingDetector
+
+    init(detector: MeetingDetector = MeetingDetector()) {
+        self.detector = detector
+    }
+
+    var isMeetingActive: Bool {
+        detector.isMeetingActive
+    }
+
+    func startPolling(every interval: TimeInterval, onChange: @escaping (Bool) -> Void) {
+        detector.startPolling(every: interval, onChange: onChange)
+    }
+
+    func stopPolling() {
+        detector.stopPolling()
+    }
+}
+
 final class AppCoordinator {
     private let engine: any PomodoroEngineDriving
     private let menuBar: any MenuRendering
@@ -77,6 +104,7 @@ final class AppCoordinator {
     private let notifier: any Notifying
     private let unlockObserver: any UnlockObserving
     private let tickScheduler: any TickScheduling
+    private let meetingDetector: any MeetingDetecting
     private var isTicking = false
 
     init(
@@ -85,7 +113,8 @@ final class AppCoordinator {
         screenLocker: any ScreenLocking = SystemScreenLocker(),
         notifier: any Notifying = Notifier(),
         unlockObserver: any UnlockObserving = UnlockObserver(),
-        tickScheduler: any TickScheduling = RunLoopTickScheduler()
+        tickScheduler: any TickScheduling = RunLoopTickScheduler(),
+        meetingDetector: any MeetingDetecting = SystemMeetingDetector()
     ) {
         self.engine = engine
         self.menuBar = menuBar
@@ -93,6 +122,7 @@ final class AppCoordinator {
         self.notifier = notifier
         self.unlockObserver = unlockObserver
         self.tickScheduler = tickScheduler
+        self.meetingDetector = meetingDetector
 
         menuBar.onStart = { [weak self] in
             self?.handle(.start)
@@ -103,15 +133,25 @@ final class AppCoordinator {
 
         notifier.requestAuthorization()
         menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
+        syncMeetingPolling(from: nil, to: engine.state)
         syncTimer()
     }
 
     deinit {
+        meetingDetector.stopPolling()
         tickScheduler.stop()
     }
 
     func handle(_ event: PomodoroEvent) {
-        let effects = engine.handle(event)
+        let previousState = engine.state
+        var effects = engine.handle(event)
+
+        if case .work(remaining: 0) = engine.state {
+            effects += engine.handle(.meetingActive(meetingDetector.isMeetingActive))
+        }
+
+        syncMeetingPolling(from: previousState, to: engine.state)
+
         for effect in effects {
             apply(effect)
         }
@@ -134,7 +174,7 @@ final class AppCoordinator {
         let shouldRun = switch engine.state {
         case .work, .breakRunning:
             true
-        case .idle, .breakElapsedAwaitingUnlock:
+        case .idle, .awaitingMeetingEnd, .breakElapsedAwaitingUnlock:
             false
         }
 
@@ -147,5 +187,26 @@ final class AppCoordinator {
             tickScheduler.stop()
             isTicking = false
         }
+    }
+
+    private func syncMeetingPolling(from previousState: PomodoroState?, to newState: PomodoroState) {
+        let wasAwaitingMeetingEnd = previousState.map(isAwaitingMeetingEnd(_:)) ?? false
+        let isAwaitingMeetingEndNow = isAwaitingMeetingEnd(newState)
+
+        if isAwaitingMeetingEndNow, !wasAwaitingMeetingEnd {
+            meetingDetector.startPolling(every: 2.0) { [weak self] isActive in
+                self?.handle(.meetingActive(isActive))
+            }
+        } else if wasAwaitingMeetingEnd, !isAwaitingMeetingEndNow {
+            meetingDetector.stopPolling()
+        }
+    }
+
+    private func isAwaitingMeetingEnd(_ state: PomodoroState) -> Bool {
+        if case .awaitingMeetingEnd = state {
+            return true
+        }
+
+        return false
     }
 }
