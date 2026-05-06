@@ -1,8 +1,8 @@
 import Darwin
 import Foundation
 
-enum ScreenLocker {
-    static func lockScreen() {
+struct SystemScreenLocker: ScreenLocking {
+    func lockScreen() {
         guard let handle = dlopen(
             "/System/Library/PrivateFrameworks/login.framework/login",
             RTLD_NOW

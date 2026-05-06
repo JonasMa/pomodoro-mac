@@ -1,7 +1,7 @@
 import AppKit
 import PomodoroEngine
 
-final class MenuBarController: NSObject {
+final class MenuBarController: NSObject, MenuRendering {
     private let statusItem: NSStatusItem
     var onStart: () -> Void = {}
 
@@ -28,12 +28,14 @@ final class MenuBarController: NSObject {
 
     private func label(for state: PomodoroState) -> String {
         switch state {
-        case .idle, .done:
+        case .idle:
             return ""
         case let .work(remaining):
-            let minutes = remaining / 60
-            let seconds = remaining % 60
-            return String(format: " %02d:%02d", minutes, seconds)
+            return " \(formattedTime(remaining))"
+        case let .breakRunning(remaining, _):
+            return " B \(formattedTime(remaining))"
+        case .breakElapsedAwaitingUnlock:
+            return " Break done"
         }
     }
 
@@ -46,12 +48,14 @@ final class MenuBarController: NSObject {
             item.target = self
             menu.addItem(item)
         case let .work(remaining):
-            let minutes = remaining / 60
-            let seconds = remaining % 60
-            let title = String(format: "Working - %02d:%02d", minutes, seconds)
+            let title = "Working - \(formattedTime(remaining))"
             menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
-        case .done:
-            menu.addItem(NSMenuItem(title: "Done", action: nil, keyEquivalent: ""))
+        case let .breakRunning(remaining, locked):
+            let prefix = locked ? "Break (Locked)" : "Break"
+            let title = "\(prefix) - \(formattedTime(remaining))"
+            menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+        case .breakElapsedAwaitingUnlock:
+            menu.addItem(NSMenuItem(title: "Break over - unlock to start work", action: nil, keyEquivalent: ""))
         }
 
         menu.addItem(.separator())
@@ -67,5 +71,11 @@ final class MenuBarController: NSObject {
 
     @objc private func startWork() {
         onStart()
+    }
+
+    private func formattedTime(_ remaining: Int) -> String {
+        let minutes = remaining / 60
+        let seconds = remaining % 60
+        return String(format: "%02d:%02d", minutes, seconds)
     }
 }

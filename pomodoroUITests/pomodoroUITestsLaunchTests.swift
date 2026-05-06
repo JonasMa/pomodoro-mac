@@ -5,7 +5,7 @@ final class pomodoroUITestsLaunchTests: XCTestCase {
         true
     }
 
-    override func setUpWithError() {
+    override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
