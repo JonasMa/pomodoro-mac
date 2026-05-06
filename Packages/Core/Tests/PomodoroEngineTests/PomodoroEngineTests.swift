@@ -158,41 +158,50 @@ private extension PomodoroEngine {
         switch state {
         case .idle:
             self = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
-
         case let .work(remaining):
-            var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
-            _ = engine.handle(.start)
-            if case let .work(current) = engine.state, current > remaining {
-                for _ in stride(from: current, to: remaining, by: -1) {
-                    _ = engine.handle(.tick)
-                }
-            }
-            self = engine
-
+            self = forcedWork(remaining: remaining)
         case let .breakRunning(remaining, locked):
-            var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
-            _ = engine.handle(.start)
-            while case .work = engine.state {
-                _ = engine.handle(.tick)
-            }
-            if !locked {
-                _ = engine.handle(.screenUnlocked)
-            }
-            if case let .breakRunning(current, currentLocked) = engine.state, current > remaining {
-                XCTAssertEqual(currentLocked, locked)
-                for _ in stride(from: current, to: remaining, by: -1) {
-                    _ = engine.handle(.tick)
-                }
-            }
-            self = engine
-
+            self = forcedBreakRunning(remaining: remaining, locked: locked)
         case .breakElapsedAwaitingUnlock:
-            var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
-            _ = engine.handle(.start)
-            while engine.state != .breakElapsedAwaitingUnlock {
+            self = forcedBreakElapsedAwaitingUnlock()
+        }
+    }
+
+    private func forcedWork(remaining: Int) -> PomodoroEngine {
+        var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+        _ = engine.handle(.start)
+        if case let .work(current) = engine.state, current > remaining {
+            for _ in stride(from: current, to: remaining, by: -1) {
                 _ = engine.handle(.tick)
             }
-            self = engine
         }
+        return engine
+    }
+
+    private func forcedBreakRunning(remaining: Int, locked: Bool) -> PomodoroEngine {
+        var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+        _ = engine.handle(.start)
+        while case .work = engine.state {
+            _ = engine.handle(.tick)
+        }
+        if !locked {
+            _ = engine.handle(.screenUnlocked)
+        }
+        if case let .breakRunning(current, currentLocked) = engine.state, current > remaining {
+            XCTAssertEqual(currentLocked, locked)
+            for _ in stride(from: current, to: remaining, by: -1) {
+                _ = engine.handle(.tick)
+            }
+        }
+        return engine
+    }
+
+    private func forcedBreakElapsedAwaitingUnlock() -> PomodoroEngine {
+        var engine = PomodoroEngine(workDuration: workDuration, breakDuration: breakDuration)
+        _ = engine.handle(.start)
+        while engine.state != .breakElapsedAwaitingUnlock {
+            _ = engine.handle(.tick)
+        }
+        return engine
     }
 }
