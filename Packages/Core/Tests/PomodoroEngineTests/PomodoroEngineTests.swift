@@ -293,6 +293,7 @@ final class PomodoroEngineTests: XCTestCase {
     }
 
     // MARK: keep this exhaustive — when adding a PomodoroEvent case, extend `eventsExcludingPostMeetingDecision`.
+
     func test_awaitingPostMeetingDecision_isNoOpForEveryEventExceptPostMeetingDecision() {
         for event in eventsExcludingPostMeetingDecision {
             assertNoOp(state: .awaitingPostMeetingDecision, event: event, workDuration: 4, breakDuration: 2)
@@ -305,7 +306,7 @@ final class PomodoroEngineTests: XCTestCase {
             .tick,
             .meetingActive(true),
             .meetingActive(false),
-            .screenUnlocked,
+            .screenUnlocked
         ]
     }
 }

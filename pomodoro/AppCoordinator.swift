@@ -157,7 +157,7 @@ final class AppCoordinator {
         }
         prompt.onPassiveDismiss = { [weak self] in
             guard let self, !self.isApplyingDecision else { return }
-            self.applyDecision(.takeBreak)
+            applyDecision(.takeBreak)
         }
 
         notifier.requestAuthorization()
@@ -255,4 +255,3 @@ final class AppCoordinator {
         return false
     }
 }
-
