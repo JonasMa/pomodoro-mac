@@ -43,7 +43,7 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(effects, [.lockScreen])
     }
 
-    func test_meetingEnd_startsUnlockedBreak() {
+    func test_meetingEnd_transitionsToAwaitingPostMeetingDecision() {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 2)
         _ = engine.handle(.start)
         _ = engine.handle(.tick)
@@ -51,7 +51,68 @@ final class PomodoroEngineTests: XCTestCase {
 
         let effects = engine.handle(.meetingActive(false))
 
-        XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: false))
+        XCTAssertEqual(engine.state, .awaitingPostMeetingDecision)
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_postMeetingDecisionTakeBreak_startsLockedShortBreakAtCycleZero() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 9)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(true))
+        _ = engine.handle(.meetingActive(false))
+
+        let effects = engine.handle(.postMeetingDecision(.takeBreak))
+
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 2, locked: true))
+        XCTAssertEqual(engine.cyclePosition, 0)
+        XCTAssertEqual(effects, [.lockScreen])
+    }
+
+    func test_postMeetingDecisionTakeBreak_startsLockedLongBreakAtCycleThree() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 9)
+        runFullCycle(&engine, breakDurationToExpect: 2)
+        runFullCycle(&engine, breakDurationToExpect: 2)
+        runFullCycle(&engine, breakDurationToExpect: 2)
+        XCTAssertEqual(engine.cyclePosition, 3)
+
+        _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(true))
+        _ = engine.handle(.meetingActive(false))
+
+        let effects = engine.handle(.postMeetingDecision(.takeBreak))
+
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 9, locked: true))
+        XCTAssertEqual(engine.cyclePosition, 3)
+        XCTAssertEqual(effects, [.lockScreen])
+    }
+
+    func test_postMeetingDecisionSkipToNextWork_startsWorkAndAdvancesCycle() {
+        var engine = PomodoroEngine(workDuration: 4, shortBreakDuration: 2, longBreakDuration: 9)
+        engine.forceState(.awaitingPostMeetingDecision)
+
+        let effects = engine.handle(.postMeetingDecision(.skipToNextWork))
+
+        XCTAssertEqual(engine.state, .work(remaining: 4))
+        XCTAssertEqual(engine.cyclePosition, 1)
+        XCTAssertEqual(effects, [])
+    }
+
+    func test_postMeetingDecisionSkipToNextWork_wrapsCycleAfterThree() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 2, longBreakDuration: 9)
+        runFullCycle(&engine, breakDurationToExpect: 2)
+        runFullCycle(&engine, breakDurationToExpect: 2)
+        runFullCycle(&engine, breakDurationToExpect: 2)
+        XCTAssertEqual(engine.cyclePosition, 3)
+
+        _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(true))
+        _ = engine.handle(.meetingActive(false))
+
+        let effects = engine.handle(.postMeetingDecision(.skipToNextWork))
+
+        XCTAssertEqual(engine.state, .work(remaining: 1))
+        XCTAssertEqual(engine.cyclePosition, 0)
         XCTAssertEqual(effects, [])
     }
 
@@ -231,7 +292,27 @@ final class PomodoroEngineTests: XCTestCase {
         assertNoOp(state: .breakElapsedAwaitingUnlock, event: .start, workDuration: 4, breakDuration: 2)
     }
 
-    private func assertNoOp(
+    // MARK: keep this exhaustive — when adding a PomodoroEvent case, extend `eventsExcludingPostMeetingDecision`.
+
+    func test_awaitingPostMeetingDecision_isNoOpForEveryEventExceptPostMeetingDecision() {
+        for event in eventsExcludingPostMeetingDecision {
+            assertNoOp(state: .awaitingPostMeetingDecision, event: event, workDuration: 4, breakDuration: 2)
+        }
+    }
+
+    private var eventsExcludingPostMeetingDecision: [PomodoroEvent] {
+        [
+            .start,
+            .tick,
+            .meetingActive(true),
+            .meetingActive(false),
+            .screenUnlocked
+        ]
+    }
+}
+
+private extension PomodoroEngineTests {
+    func assertNoOp(
         state: PomodoroState,
         event: PomodoroEvent,
         workDuration: Int,
@@ -252,7 +333,7 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(effects, [], file: file, line: line)
     }
 
-    private func runFullCycle(
+    func runFullCycle(
         _ engine: inout PomodoroEngine,
         breakDurationToExpect: Int,
         file: StaticString = #filePath,
@@ -286,7 +367,7 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .work(remaining: engine.workDuration), file: file, line: line)
     }
 
-    private func runUntilBreakElapsedAwaitingUnlock(_ engine: inout PomodoroEngine) {
+    func runUntilBreakElapsedAwaitingUnlock(_ engine: inout PomodoroEngine) {
         _ = engine.handle(.start)
         while case let .work(remaining) = engine.state, remaining > 0 {
             _ = engine.handle(.tick)
@@ -311,6 +392,8 @@ private extension PomodoroEngine {
             self = forcedWork(remaining: remaining)
         case .awaitingMeetingEnd:
             self = forcedAwaitingMeetingEnd()
+        case .awaitingPostMeetingDecision:
+            self = forcedAwaitingPostMeetingDecision()
         case let .breakRunning(remaining, locked):
             self = forcedBreakRunning(remaining: remaining, locked: locked)
         case .breakElapsedAwaitingUnlock:
@@ -339,9 +422,16 @@ private extension PomodoroEngine {
         return engine
     }
 
+    private func forcedAwaitingPostMeetingDecision() -> PomodoroEngine {
+        var engine = forcedAwaitingMeetingEnd()
+        _ = engine.handle(.meetingActive(false))
+        return engine
+    }
+
     private func forcedBreakRunning(remaining: Int, locked: Bool) -> PomodoroEngine {
         var engine = forcedWork(remaining: 0)
         _ = engine.handle(.meetingActive(false))
+        _ = engine.handle(.postMeetingDecision(.takeBreak))
         if !locked {
             _ = engine.handle(.screenUnlocked)
         }
@@ -357,6 +447,7 @@ private extension PomodoroEngine {
     private func forcedBreakElapsedAwaitingUnlock() -> PomodoroEngine {
         var engine = forcedWork(remaining: 0)
         _ = engine.handle(.meetingActive(false))
+        _ = engine.handle(.postMeetingDecision(.takeBreak))
         while engine.state != .breakElapsedAwaitingUnlock {
             _ = engine.handle(.tick)
         }

@@ -24,6 +24,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: menu,
+            prompt: FakePrompt(),
             screenLocker: screenLocker,
             notifier: notifier,
             unlockObserver: unlockObserver,
@@ -57,6 +58,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: menu,
+            prompt: FakePrompt(),
             screenLocker: screenLocker,
             notifier: notifier,
             unlockObserver: unlockObserver,
@@ -91,6 +93,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: menu,
+            prompt: FakePrompt(),
             screenLocker: screenLocker,
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -123,6 +126,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
             screenLocker: screenLocker,
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -140,20 +144,22 @@ struct AppCoordinatorTests {
         withExtendedLifetime(coordinator) {}
     }
 
-    @Test func pollingCallbackToFalse_exitsWaitingAndStopsPolling() {
+    @Test func pollingCallbackToFalse_showsPromptStopsPollingNoTick() {
         let engine = FakeEngine(initialState: .awaitingMeetingEnd) { event, state, cyclePosition in
             switch (state, event) {
             case (.awaitingMeetingEnd, .meetingActive(false)):
-                return (.breakRunning(remaining: 2, locked: false), cyclePosition, [])
+                return (.awaitingPostMeetingDecision, cyclePosition, [])
             default:
                 return (state, cyclePosition, [])
             }
         }
         let tickScheduler = FakeTickScheduler()
         let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: true)
+        let prompt = FakePrompt()
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
+            prompt: prompt,
             screenLocker: FakeScreenLocker(),
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -168,7 +174,169 @@ struct AppCoordinatorTests {
 
         #expect(engine.handledEvents == [.meetingActive(false)])
         #expect(meetingDetector.stopPollingCount == 1)
+        #expect(tickScheduler.startCount == 0)
+        #expect(prompt.setPresentedCalls.contains(true))
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func takeBreakCallback_forwardsEventStartsTickingAndLocks() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingPostMeetingDecision, .postMeetingDecision(.takeBreak)):
+                return (.breakRunning(remaining: 2, locked: true), cyclePosition, [.lockScreen])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let tickScheduler = FakeTickScheduler()
+        let screenLocker = FakeScreenLocker()
+        let prompt = FakePrompt()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: screenLocker,
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: tickScheduler
+        )
+
+        prompt.onTakeBreak()
+
+        #expect(engine.handledEvents == [.postMeetingDecision(.takeBreak)])
         #expect(tickScheduler.startCount == 1)
+        #expect(screenLocker.lockCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func skipToNextWorkCallback_forwardsEventAndAdvancesCycle() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingPostMeetingDecision, .postMeetingDecision(.skipToNextWork)):
+                return (.work(remaining: 5), cyclePosition + 1, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let menu = FakeMenuBar()
+        let prompt = FakePrompt()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: menu,
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        prompt.onSkipToNextWork()
+
+        #expect(engine.handledEvents == [.postMeetingDecision(.skipToNextWork)])
+        #expect(menu.renderedCyclePositions.last == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func passivePopoverDismissal_appliesTakeBreakDefault() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingPostMeetingDecision, .postMeetingDecision(.takeBreak)):
+                return (.breakRunning(remaining: 2, locked: false), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let prompt = FakePrompt()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        prompt.onPassiveDismiss()
+
+        #expect(engine.handledEvents == [.postMeetingDecision(.takeBreak)])
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func buttonClickFollowedByPopoverDidClose_producesExactlyOneEngineEvent() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingPostMeetingDecision, .postMeetingDecision(.skipToNextWork)):
+                return (.work(remaining: 5), cyclePosition + 1, [])
+            case (.awaitingPostMeetingDecision, .postMeetingDecision(.takeBreak)):
+                return (.breakRunning(remaining: 2, locked: false), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let prompt = FakePrompt()
+        prompt.simulatePassiveDismissOnButtonAction = true
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        prompt.onSkipToNextWork()
+
+        #expect(engine.handledEvents == [.postMeetingDecision(.skipToNextWork)])
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func promptDismissesOnPresent_appliesTakeBreakAndExitsDecisionState() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingPostMeetingDecision, .postMeetingDecision(.takeBreak)):
+                return (.breakRunning(remaining: 2, locked: false), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let prompt = ImmediatelyDismissingPrompt()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        #expect(engine.handledEvents == [.postMeetingDecision(.takeBreak)])
+        #expect(engine.state == .breakRunning(remaining: 2, locked: false))
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func consecutiveHandlesInDecisionState_doNotReshowAlreadyVisiblePopover() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { _, state, cyclePosition in
+            (state, cyclePosition, [])
+        }
+        let prompt = FakePrompt()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.tick)
+        coordinator.handle(.tick)
+
+        #expect(prompt.setPresentedCalls == [true, true, true])
+        #expect(prompt.maxConcurrentShown == 1)
         withExtendedLifetime(coordinator) {}
     }
 
@@ -188,6 +356,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
             screenLocker: screenLocker,
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -226,6 +395,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: menu,
+            prompt: FakePrompt(),
             screenLocker: screenLocker,
             notifier: notifier,
             unlockObserver: unlockObserver,
@@ -267,6 +437,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: menu,
+            prompt: FakePrompt(),
             screenLocker: FakeScreenLocker(),
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -287,6 +458,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
             screenLocker: FakeScreenLocker(),
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -305,6 +477,7 @@ struct AppCoordinatorTests {
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
             screenLocker: FakeScreenLocker(),
             notifier: FakeNotifier(),
             unlockObserver: FakeUnlockObserver(),
@@ -412,6 +585,38 @@ private final class FakeEngine: PomodoroEngineDriving {
         state = nextState
         cyclePosition = nextCyclePosition
         return effects
+    }
+}
+
+private final class FakePrompt: PostMeetingPrompting {
+    var onTakeBreak: () -> Void = {}
+    var onSkipToNextWork: () -> Void = {}
+    var onPassiveDismiss: () -> Void = {}
+    private(set) var setPresentedCalls: [Bool] = []
+    private(set) var maxConcurrentShown = 0
+    private var isShown = false
+    var simulatePassiveDismissOnButtonAction = false
+
+    func setPresented(_ visible: Bool) {
+        setPresentedCalls.append(visible)
+        let wasShown = isShown
+        isShown = visible
+        if isShown { maxConcurrentShown = 1 }
+        if simulatePassiveDismissOnButtonAction, wasShown, !visible {
+            onPassiveDismiss()
+        }
+    }
+}
+
+private final class ImmediatelyDismissingPrompt: PostMeetingPrompting {
+    var onTakeBreak: () -> Void = {}
+    var onSkipToNextWork: () -> Void = {}
+    var onPassiveDismiss: () -> Void = {}
+
+    func setPresented(_ visible: Bool) {
+        if visible {
+            onPassiveDismiss()
+        }
     }
 }
 
