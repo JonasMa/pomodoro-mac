@@ -1,9 +1,23 @@
 import AppKit
 import PomodoroEngine
 
-final class MenuBarController: NSObject, MenuRendering {
+final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     var onStart: () -> Void = {}
+    var onTakeBreak: () -> Void = {}
+    var onSkipToNextWork: () -> Void = {}
+    var onPassiveDismiss: () -> Void = {}
+
+    private lazy var popover: NSPopover = {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = NSViewController()
+        popover.contentViewController?.view = makePopoverContentView()
+        return popover
+    }()
+
+    private var isApplyingButtonAction = false
 
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -26,13 +40,35 @@ final class MenuBarController: NSObject, MenuRendering {
         statusItem.menu = buildMenu(for: state, cyclePosition: cyclePosition)
     }
 
+    func setPresented(_ visible: Bool) {
+        if visible {
+            showPopover()
+        } else {
+            dismissPopover()
+        }
+    }
+
+    private func showPopover() {
+        guard !popover.isShown else { return }
+        guard let button = statusItem.button else {
+            onPassiveDismiss()
+            return
+        }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func dismissPopover() {
+        guard popover.isShown else { return }
+        popover.performClose(nil)
+    }
+
     private func label(for state: PomodoroState) -> String {
         switch state {
         case .idle:
             return ""
         case let .work(remaining):
             return " \(formattedTime(remaining))"
-        case .awaitingMeetingEnd:
+        case .awaitingMeetingEnd, .awaitingPostMeetingDecision:
             return " \(formattedTime(0))"
         case let .breakRunning(remaining, _):
             return " B \(formattedTime(remaining))"
@@ -55,6 +91,9 @@ final class MenuBarController: NSObject, MenuRendering {
             menu.addItem(cycleItem(for: cyclePosition))
         case .awaitingMeetingEnd:
             menu.addItem(NSMenuItem(title: "Working - \(formattedTime(0))", action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
+        case .awaitingPostMeetingDecision:
+            menu.addItem(NSMenuItem(title: "Meeting ended - choose break", action: nil, keyEquivalent: ""))
             menu.addItem(cycleItem(for: cyclePosition))
         case let .breakRunning(remaining, locked):
             let prefix = locked ? "Break (Locked)" : "Break"
@@ -81,6 +120,29 @@ final class MenuBarController: NSObject, MenuRendering {
         onStart()
     }
 
+    @objc private func takeBreakClicked() {
+        isApplyingButtonAction = true
+        defer { isApplyingButtonAction = false }
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        onTakeBreak()
+    }
+
+    @objc private func skipToNextWorkClicked() {
+        isApplyingButtonAction = true
+        defer { isApplyingButtonAction = false }
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        onSkipToNextWork()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard !isApplyingButtonAction else { return }
+        onPassiveDismiss()
+    }
+
     private func cycleItem(for cyclePosition: Int) -> NSMenuItem {
         let item = NSMenuItem(
             title: "Cycle \(cyclePosition + 1)/4 to long break",
@@ -95,5 +157,27 @@ final class MenuBarController: NSObject, MenuRendering {
         let minutes = remaining / 60
         let seconds = remaining % 60
         return String(format: "%02d:%02d", minutes, seconds)
+    }
+
+    private func makePopoverContentView() -> NSView {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 96))
+
+        let title = NSTextField(labelWithString: "Meeting ended")
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        title.frame = NSRect(x: 16, y: 64, width: 208, height: 20)
+        container.addSubview(title)
+
+        let takeBreak = NSButton(title: "Take break", target: self, action: #selector(takeBreakClicked))
+        takeBreak.bezelStyle = .rounded
+        takeBreak.keyEquivalent = "\r"
+        takeBreak.frame = NSRect(x: 16, y: 16, width: 104, height: 32)
+        container.addSubview(takeBreak)
+
+        let skip = NSButton(title: "Skip to next work", target: self, action: #selector(skipToNextWorkClicked))
+        skip.bezelStyle = .rounded
+        skip.frame = NSRect(x: 124, y: 16, width: 104, height: 32)
+        container.addSubview(skip)
+
+        return container
     }
 }

@@ -4,8 +4,14 @@ public enum PomodoroState: Equatable, Sendable {
     case idle
     case work(remaining: Int)
     case awaitingMeetingEnd
+    case awaitingPostMeetingDecision
     case breakRunning(remaining: Int, locked: Bool)
     case breakElapsedAwaitingUnlock
+}
+
+public enum PostMeetingDecision: Equatable, Sendable {
+    case takeBreak
+    case skipToNextWork
 }
 
 public enum PomodoroEvent: Equatable, Sendable {
@@ -13,6 +19,7 @@ public enum PomodoroEvent: Equatable, Sendable {
     case tick
     case meetingActive(Bool)
     case screenUnlocked
+    case postMeetingDecision(PostMeetingDecision)
 }
 
 public enum PomodoroEffect: Equatable, Sendable {
@@ -53,6 +60,9 @@ public struct PomodoroEngine: Sendable {
 
         case let (.awaitingMeetingEnd, .meetingActive(active)):
             return handleAwaitingMeetingEnd(isActive: active)
+
+        case let (.awaitingPostMeetingDecision, .postMeetingDecision(decision)):
+            return handlePostMeetingDecision(decision)
 
         case let (.breakRunning(remaining, locked), .tick):
             return handleBreakTick(remaining: remaining, locked: locked)
@@ -99,8 +109,20 @@ public struct PomodoroEngine: Sendable {
             return []
         }
 
-        state = .breakRunning(remaining: nextBreakDuration, locked: false)
+        state = .awaitingPostMeetingDecision
         return []
+    }
+
+    private mutating func handlePostMeetingDecision(_ decision: PostMeetingDecision) -> [PomodoroEffect] {
+        switch decision {
+        case .takeBreak:
+            state = .breakRunning(remaining: nextBreakDuration, locked: true)
+            return [.lockScreen]
+        case .skipToNextWork:
+            cyclePosition = (cyclePosition + 1) % 4
+            state = .work(remaining: workDuration)
+            return []
+        }
     }
 
     private mutating func handleBreakTick(remaining: Int, locked: Bool) -> [PomodoroEffect] {

@@ -13,6 +13,13 @@ protocol MenuRendering: AnyObject {
     func render(state: PomodoroState, cyclePosition: Int)
 }
 
+protocol PostMeetingPrompting: AnyObject {
+    var onTakeBreak: () -> Void { get set }
+    var onSkipToNextWork: () -> Void { get set }
+    var onPassiveDismiss: () -> Void { get set }
+    func setPresented(_ visible: Bool)
+}
+
 protocol ScreenLocking {
     func lockScreen()
 }
@@ -100,16 +107,27 @@ final class SystemMeetingDetector: MeetingDetecting {
 final class AppCoordinator {
     private let engine: any PomodoroEngineDriving
     private let menuBar: any MenuRendering
+    private let prompt: any PostMeetingPrompting
     private let screenLocker: any ScreenLocking
     private let notifier: any Notifying
     private let unlockObserver: any UnlockObserving
     private let tickScheduler: any TickScheduling
     private let meetingDetector: any MeetingDetecting
     private var isTicking = false
+    private var isApplyingDecision = false
+
+    convenience init() {
+        let menuBar = MenuBarController()
+        self.init(
+            menuBar: menuBar,
+            prompt: menuBar
+        )
+    }
 
     init(
         engine: any PomodoroEngineDriving = EngineDriver(),
-        menuBar: any MenuRendering = MenuBarController(),
+        menuBar: any MenuRendering,
+        prompt: any PostMeetingPrompting,
         screenLocker: any ScreenLocking = SystemScreenLocker(),
         notifier: any Notifying = Notifier(),
         unlockObserver: any UnlockObserving = UnlockObserver(),
@@ -118,6 +136,7 @@ final class AppCoordinator {
     ) {
         self.engine = engine
         self.menuBar = menuBar
+        self.prompt = prompt
         self.screenLocker = screenLocker
         self.notifier = notifier
         self.unlockObserver = unlockObserver
@@ -130,9 +149,20 @@ final class AppCoordinator {
         unlockObserver.onUnlock = { [weak self] in
             self?.handle(.screenUnlocked)
         }
+        prompt.onTakeBreak = { [weak self] in
+            self?.applyDecision(.takeBreak)
+        }
+        prompt.onSkipToNextWork = { [weak self] in
+            self?.applyDecision(.skipToNextWork)
+        }
+        prompt.onPassiveDismiss = { [weak self] in
+            guard let self, !self.isApplyingDecision else { return }
+            self.applyDecision(.takeBreak)
+        }
 
         notifier.requestAuthorization()
         menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
+        prompt.setPresented(isAwaitingPostMeetingDecision(engine.state))
         syncMeetingPolling(from: nil, to: engine.state)
         syncTimer()
     }
@@ -156,7 +186,14 @@ final class AppCoordinator {
             apply(effect)
         }
         menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
+        prompt.setPresented(isAwaitingPostMeetingDecision(engine.state))
         syncTimer()
+    }
+
+    private func applyDecision(_ decision: PostMeetingDecision) {
+        isApplyingDecision = true
+        defer { isApplyingDecision = false }
+        handle(.postMeetingDecision(decision))
     }
 
     private func apply(_ effect: PomodoroEffect) {
@@ -174,7 +211,7 @@ final class AppCoordinator {
         let shouldRun = switch engine.state {
         case .work, .breakRunning:
             true
-        case .idle, .awaitingMeetingEnd, .breakElapsedAwaitingUnlock:
+        case .idle, .awaitingMeetingEnd, .awaitingPostMeetingDecision, .breakElapsedAwaitingUnlock:
             false
         }
 
@@ -209,4 +246,13 @@ final class AppCoordinator {
 
         return false
     }
+
+    private func isAwaitingPostMeetingDecision(_ state: PomodoroState) -> Bool {
+        if case .awaitingPostMeetingDecision = state {
+            return true
+        }
+
+        return false
+    }
 }
+
