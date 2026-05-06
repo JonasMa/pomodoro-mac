@@ -81,7 +81,7 @@ final class Notifier: NSObject, Notifying {
 
             let content = UNMutableNotificationContent()
             content.title = "Break finished"
-            content.body = "Unlock to start work."
+            content.body = "Break over, unlock to start work."
             content.sound = nil
             content.interruptionLevel = .timeSensitive
 

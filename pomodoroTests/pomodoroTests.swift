@@ -195,37 +195,15 @@ struct AppCoordinatorTests {
         #expect(request?.identifier == "break-ended")
     }
 
-    @Test func unlockObserverFiresForWorkspaceActiveNotification() {
+    @Test func unlockObserverFiresForSessionActiveNotification() {
         let workspaceCenter = NotificationCenter()
-        let distributedCenter = NotificationCenter()
-        let observer = UnlockObserver(
-            workspaceNotificationCenter: workspaceCenter,
-            distributedNotificationCenter: distributedCenter
-        )
+        let observer = UnlockObserver(workspaceNotificationCenter: workspaceCenter)
         let callback = Counter()
         observer.onUnlock = {
             callback.increment()
         }
 
         workspaceCenter.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
-
-        #expect(callback.value == 1)
-        withExtendedLifetime(observer) {}
-    }
-
-    @Test func unlockObserverFiresForDistributedUnlockNotification() {
-        let workspaceCenter = NotificationCenter()
-        let distributedCenter = NotificationCenter()
-        let observer = UnlockObserver(
-            workspaceNotificationCenter: workspaceCenter,
-            distributedNotificationCenter: distributedCenter
-        )
-        let callback = Counter()
-        observer.onUnlock = {
-            callback.increment()
-        }
-
-        distributedCenter.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
 
         #expect(callback.value == 1)
         withExtendedLifetime(observer) {}

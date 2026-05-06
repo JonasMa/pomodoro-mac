@@ -66,8 +66,6 @@ final class RunLoopTickScheduler: TickScheduling {
 }
 
 final class AppCoordinator {
-    private static let testingEngine = PomodoroEngine(workDuration: 60, breakDuration: 30)
-
     private let engine: any PomodoroEngineDriving
     private let menuBar: any MenuRendering
     private let screenLocker: any ScreenLocking
@@ -77,7 +75,7 @@ final class AppCoordinator {
     private var isTicking = false
 
     init(
-        engine: any PomodoroEngineDriving = EngineDriver(engine: AppCoordinator.testingEngine),
+        engine: any PomodoroEngineDriving = EngineDriver(),
         menuBar: any MenuRendering = MenuBarController(),
         screenLocker: any ScreenLocking = SystemScreenLocker(),
         notifier: any Notifying = Notifier(),
