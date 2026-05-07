@@ -57,80 +57,123 @@ public struct PomodoroEngine: Sendable {
     }
 
     public mutating func handle(_ event: PomodoroEvent) -> [PomodoroEffect] {
-        switch (state, event) {
-        case (.idle, .start):
-            state = .work(remaining: workDuration)
-            return []
-
-        case let (.work(remaining), .tick):
-            return handleWorkTick(remaining: remaining)
-
-        case let (.work(remaining: 0), .meetingActive(active)):
-            return handleExpiredWorkMeeting(isActive: active)
-
-        case let (.awaitingMeetingEnd, .meetingActive(active)):
-            return handleAwaitingMeetingEnd(isActive: active)
-
-        case let (.awaitingPostMeetingDecision, .postMeetingDecision(decision)):
+        switch event {
+        case .start:
+            return handleStart()
+        case .tick:
+            return handleTick()
+        case let .meetingActive(active):
+            return handleMeetingActive(active)
+        case let .postMeetingDecision(decision):
             return handlePostMeetingDecision(decision)
+        case .pause:
+            return handlePause()
+        case .resume:
+            return handleResume()
+        case .screenUnlocked:
+            return handleScreenUnlocked()
+        case .skip:
+            return handleSkip()
+        case .reset:
+            return handleReset()
+        }
+    }
 
-        case let (.breakRunning(remaining, locked), .tick):
+    private mutating func handleStart() -> [PomodoroEffect] {
+        guard case .idle = state else { return [] }
+        state = .work(remaining: workDuration)
+        return []
+    }
+
+    private mutating func handleTick() -> [PomodoroEffect] {
+        switch state {
+        case let .work(remaining):
+            return handleWorkTick(remaining: remaining)
+        case let .breakRunning(remaining, locked):
             return handleBreakTick(remaining: remaining, locked: locked)
-
-        case let (.breakRunning(remaining, true), .screenUnlocked):
-            state = .breakRunning(remaining: remaining, locked: false)
-            return []
-
-        case (.breakElapsedAwaitingUnlock, .screenUnlocked):
-            state = .work(remaining: workDuration)
-            return []
-
-        case let (.work(remaining), .pause):
-            state = .paused(.work(remaining: remaining))
-            return []
-
-        case let (.breakRunning(remaining, locked), .pause):
-            state = .paused(.breakRunning(remaining: remaining, locked: locked))
-            return []
-
-        case let (.paused(.work(remaining)), .resume):
-            state = .work(remaining: remaining)
-            return []
-
-        case let (.paused(.breakRunning(remaining, locked)), .resume):
-            state = .breakRunning(remaining: remaining, locked: locked)
-            return []
-
-        case let (.paused(.breakRunning(remaining, true)), .screenUnlocked):
-            state = .paused(.breakRunning(remaining: remaining, locked: false))
-            return []
-
-        case (.work, .skip):
-            state = .work(remaining: 0)
-            return []
-
-        case (.breakRunning, .skip):
-            return handleBreakSkip()
-
-        case (.awaitingMeetingEnd, .skip):
-            state = .awaitingPostMeetingDecision
-            return []
-
-        case (.breakElapsedAwaitingUnlock, .skip):
-            state = .work(remaining: workDuration)
-            return []
-
-        case (.idle, .reset):
-            return []
-
-        case (_, .reset):
-            state = .idle
-            cyclePosition = 0
-            return []
-
         default:
             return []
         }
+    }
+
+    private mutating func handleMeetingActive(_ active: Bool) -> [PomodoroEffect] {
+        switch state {
+        case .work(remaining: 0):
+            return handleExpiredWorkMeeting(isActive: active)
+        case .awaitingMeetingEnd:
+            return handleAwaitingMeetingEnd(isActive: active)
+        default:
+            return []
+        }
+    }
+
+    private mutating func handlePause() -> [PomodoroEffect] {
+        switch state {
+        case let .work(remaining):
+            state = .paused(.work(remaining: remaining))
+            return []
+        case let .breakRunning(remaining, locked):
+            state = .paused(.breakRunning(remaining: remaining, locked: locked))
+            return []
+        default:
+            return []
+        }
+    }
+
+    private mutating func handleResume() -> [PomodoroEffect] {
+        switch state {
+        case let .paused(.work(remaining)):
+            state = .work(remaining: remaining)
+            return []
+        case let .paused(.breakRunning(remaining, locked)):
+            state = .breakRunning(remaining: remaining, locked: locked)
+            return []
+        default:
+            return []
+        }
+    }
+
+    private mutating func handleScreenUnlocked() -> [PomodoroEffect] {
+        switch state {
+        case let .breakRunning(remaining, true):
+            state = .breakRunning(remaining: remaining, locked: false)
+            return []
+        case .breakElapsedAwaitingUnlock:
+            state = .work(remaining: workDuration)
+            return []
+        case let .paused(.breakRunning(remaining, true)):
+            state = .paused(.breakRunning(remaining: remaining, locked: false))
+            return []
+        default:
+            return []
+        }
+    }
+
+    private mutating func handleSkip() -> [PomodoroEffect] {
+        switch state {
+        case .work:
+            state = .work(remaining: 0)
+            return []
+        case .breakRunning:
+            return handleBreakSkip()
+        case .awaitingMeetingEnd:
+            state = .awaitingPostMeetingDecision
+            return []
+        case .breakElapsedAwaitingUnlock:
+            state = .work(remaining: workDuration)
+            return []
+        default:
+            return []
+        }
+    }
+
+    private mutating func handleReset() -> [PomodoroEffect] {
+        guard case .idle = state else {
+            state = .idle
+            cyclePosition = 0
+            return []
+        }
+        return []
     }
 
     private mutating func handleWorkTick(remaining: Int) -> [PomodoroEffect] {
