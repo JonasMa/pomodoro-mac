@@ -110,9 +110,7 @@ public struct PomodoroEngine: Sendable {
             return []
 
         case (.breakRunning, .skip):
-            cyclePosition = (cyclePosition + 1) % 4
-            state = .work(remaining: workDuration)
-            return []
+            return handleBreakSkip()
 
         case (.awaitingMeetingEnd, .skip):
             state = .awaitingPostMeetingDecision
@@ -125,9 +123,6 @@ public struct PomodoroEngine: Sendable {
         case (.idle, .reset):
             return []
 
-        // Reset returns to idle from any non-idle state. Note: cannot unlock
-        // the screen — macOS has no public unlock API, so if reset fires while
-        // the screen is locked the user must still type their password.
         case (_, .reset):
             state = .idle
             cyclePosition = 0
@@ -196,6 +191,12 @@ public struct PomodoroEngine: Sendable {
         }
 
         state = .breakRunning(remaining: remaining - 1, locked: locked)
+        return []
+    }
+
+    private mutating func handleBreakSkip() -> [PomodoroEffect] {
+        cyclePosition = (cyclePosition + 1) % 4
+        state = .work(remaining: workDuration)
         return []
     }
 
