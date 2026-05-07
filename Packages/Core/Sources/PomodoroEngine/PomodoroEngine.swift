@@ -40,9 +40,9 @@ public enum PomodoroEffect: Equatable, Sendable {
 
 public struct PomodoroEngine: Sendable {
     public private(set) var state: PomodoroState
-    public let workDuration: Int
-    public let shortBreakDuration: Int
-    public let longBreakDuration: Int
+    public private(set) var workDuration: Int
+    public private(set) var shortBreakDuration: Int
+    public private(set) var longBreakDuration: Int
     public private(set) var cyclePosition: Int = 0
 
     public init(
@@ -54,6 +54,16 @@ public struct PomodoroEngine: Sendable {
         self.shortBreakDuration = shortBreakDuration
         self.longBreakDuration = longBreakDuration
         state = .idle
+    }
+
+    public mutating func updateDurations(
+        workDuration: Int,
+        shortBreakDuration: Int,
+        longBreakDuration: Int
+    ) {
+        self.workDuration = workDuration
+        self.shortBreakDuration = shortBreakDuration
+        self.longBreakDuration = longBreakDuration
     }
 
     public mutating func handle(_ event: PomodoroEvent) -> [PomodoroEffect] {

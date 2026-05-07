@@ -8,6 +8,7 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
     var onResume: () -> Void = {}
     var onSkip: () -> Void = {}
     var onReset: () -> Void = {}
+    var onOpenPreferences: () -> Void = {}
     var onTakeBreak: () -> Void = {}
     var onSkipToNextWork: () -> Void = {}
     var onPassiveDismiss: () -> Void = {}
@@ -128,6 +129,14 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
 
         menu.addItem(.separator())
         menu.addItem(
+            actionItem(
+                title: "Preferences...",
+                selector: #selector(openPreferences),
+                keyEquivalent: ","
+            )
+        )
+        menu.addItem(.separator())
+        menu.addItem(
             NSMenuItem(
                 title: "Quit Pomodoro",
                 action: #selector(NSApplication.terminate(_:)),
@@ -167,8 +176,8 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         }
     }
 
-    private func actionItem(title: String, selector: Selector) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+    private func actionItem(title: String, selector: Selector, keyEquivalent: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: keyEquivalent)
         item.target = self
         return item
     }
@@ -191,6 +200,10 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
 
     @objc private func reset() {
         onReset()
+    }
+
+    @objc private func openPreferences() {
+        onOpenPreferences()
     }
 
     @objc private func takeBreakClicked() {

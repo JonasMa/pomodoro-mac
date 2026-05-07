@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MeetingDetector
 import PomodoroEngine
@@ -6,6 +7,7 @@ protocol PomodoroEngineDriving: AnyObject {
     var state: PomodoroState { get }
     var cyclePosition: Int { get }
     func handle(_ event: PomodoroEvent) -> [PomodoroEffect]
+    func updateDurations(workDuration: Int, shortBreakDuration: Int, longBreakDuration: Int)
 }
 
 protocol MenuRendering: AnyObject {
@@ -14,6 +16,7 @@ protocol MenuRendering: AnyObject {
     var onResume: () -> Void { get set }
     var onSkip: () -> Void { get set }
     var onReset: () -> Void { get set }
+    var onOpenPreferences: () -> Void { get set }
     func render(state: PomodoroState, cyclePosition: Int)
 }
 
@@ -68,6 +71,14 @@ final class EngineDriver: PomodoroEngineDriving {
     func handle(_ event: PomodoroEvent) -> [PomodoroEffect] {
         engine.handle(event)
     }
+
+    func updateDurations(workDuration: Int, shortBreakDuration: Int, longBreakDuration: Int) {
+        engine.updateDurations(
+            workDuration: workDuration,
+            shortBreakDuration: shortBreakDuration,
+            longBreakDuration: longBreakDuration
+        )
+    }
 }
 
 final class RunLoopTickScheduler: TickScheduling {
@@ -118,14 +129,20 @@ final class AppCoordinator {
     private let unlockObserver: any UnlockObserving
     private let tickScheduler: any TickScheduling
     private let meetingDetector: any MeetingDetecting
+    private let preferencesStore: any PreferencesStoring
     private var isTicking = false
     private var isApplyingDecision = false
 
     convenience init() {
+        self.init(preferencesStore: PreferencesStore())
+    }
+
+    convenience init(preferencesStore: any PreferencesStoring) {
         let menuBar = MenuBarController()
         self.init(
             menuBar: menuBar,
-            prompt: menuBar
+            prompt: menuBar,
+            preferencesStore: preferencesStore
         )
     }
 
@@ -137,7 +154,8 @@ final class AppCoordinator {
         notifier: any Notifying = Notifier(),
         unlockObserver: any UnlockObserving = UnlockObserver(),
         tickScheduler: any TickScheduling = RunLoopTickScheduler(),
-        meetingDetector: any MeetingDetecting = SystemMeetingDetector()
+        meetingDetector: any MeetingDetecting = SystemMeetingDetector(),
+        preferencesStore: any PreferencesStoring = PreferencesStore()
     ) {
         self.engine = engine
         self.menuBar = menuBar
@@ -147,6 +165,21 @@ final class AppCoordinator {
         self.unlockObserver = unlockObserver
         self.tickScheduler = tickScheduler
         self.meetingDetector = meetingDetector
+        self.preferencesStore = preferencesStore
+
+        self.engine.updateDurations(
+            workDuration: preferencesStore.workDuration,
+            shortBreakDuration: preferencesStore.shortBreakDuration,
+            longBreakDuration: preferencesStore.longBreakDuration
+        )
+        self.preferencesStore.onChange = { [weak self] in
+            guard let self else { return }
+            self.engine.updateDurations(
+                workDuration: self.preferencesStore.workDuration,
+                shortBreakDuration: self.preferencesStore.shortBreakDuration,
+                longBreakDuration: self.preferencesStore.longBreakDuration
+            )
+        }
 
         menuBar.onStart = { [weak self] in
             self?.handle(.start)
@@ -162,6 +195,9 @@ final class AppCoordinator {
         }
         menuBar.onReset = { [weak self] in
             self?.handle(.reset)
+        }
+        menuBar.onOpenPreferences = { [weak self] in
+            self?.openSettingsWindow()
         }
         unlockObserver.onUnlock = { [weak self] in
             self?.handle(.screenUnlocked)
@@ -185,6 +221,7 @@ final class AppCoordinator {
     }
 
     deinit {
+        preferencesStore.onChange = nil
         meetingDetector.stopPolling()
         tickScheduler.stop()
     }
@@ -227,10 +264,23 @@ final class AppCoordinator {
         case .lockScreen:
             screenLocker.lockScreen()
         case .playBreakEndedSound:
-            notifier.playBreakEndedSound()
+            if preferencesStore.soundEnabled {
+                notifier.playBreakEndedSound()
+            }
         case .postLockScreenNotification:
             notifier.postBreakEndedNotification()
         }
+    }
+
+    private func openSettingsWindow() {
+        guard
+            let appMenu = NSApp.mainMenu?.items.first?.submenu,
+            let settingsIndex = appMenu.items.firstIndex(where: { $0.keyEquivalent == "," && $0.isEnabled })
+        else {
+            return
+        }
+
+        appMenu.performActionForItem(at: settingsIndex)
     }
 
     private func syncTimer() {
