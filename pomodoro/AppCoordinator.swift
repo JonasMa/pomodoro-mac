@@ -203,7 +203,8 @@ final class AppCoordinator {
         // breakElapsedAwaitingUnlock — covers screenUnlocked, skip, and reset.
         // Kills the 1-second race where the banner fires after the next state begins.
         if isBreakElapsedAwaitingUnlock(previousState),
-           !isBreakElapsedAwaitingUnlock(engine.state) {
+           !isBreakElapsedAwaitingUnlock(engine.state)
+        {
             notifier.cancelBreakEndedNotification()
         }
 
