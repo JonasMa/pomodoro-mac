@@ -10,6 +10,10 @@ protocol PomodoroEngineDriving: AnyObject {
 
 protocol MenuRendering: AnyObject {
     var onStart: () -> Void { get set }
+    var onPause: () -> Void { get set }
+    var onResume: () -> Void { get set }
+    var onSkip: () -> Void { get set }
+    var onReset: () -> Void { get set }
     func render(state: PomodoroState, cyclePosition: Int)
 }
 
@@ -28,6 +32,7 @@ protocol Notifying {
     func requestAuthorization()
     func playBreakEndedSound()
     func postBreakEndedNotification()
+    func cancelBreakEndedNotification()
 }
 
 protocol UnlockObserving: AnyObject {
@@ -146,6 +151,18 @@ final class AppCoordinator {
         menuBar.onStart = { [weak self] in
             self?.handle(.start)
         }
+        menuBar.onPause = { [weak self] in
+            self?.handle(.pause)
+        }
+        menuBar.onResume = { [weak self] in
+            self?.handle(.resume)
+        }
+        menuBar.onSkip = { [weak self] in
+            self?.handle(.skip)
+        }
+        menuBar.onReset = { [weak self] in
+            self?.handle(.reset)
+        }
         unlockObserver.onUnlock = { [weak self] in
             self?.handle(.screenUnlocked)
         }
@@ -182,6 +199,14 @@ final class AppCoordinator {
 
         syncMeetingPolling(from: previousState, to: engine.state)
 
+        // Cancel any pending break-ended notification when leaving
+        // breakElapsedAwaitingUnlock — covers screenUnlocked, skip, and reset.
+        // Kills the 1-second race where the banner fires after the next state begins.
+        if isBreakElapsedAwaitingUnlock(previousState),
+           !isBreakElapsedAwaitingUnlock(engine.state) {
+            notifier.cancelBreakEndedNotification()
+        }
+
         for effect in effects {
             apply(effect)
         }
@@ -211,7 +236,7 @@ final class AppCoordinator {
         let shouldRun = switch engine.state {
         case .work, .breakRunning:
             true
-        case .idle, .awaitingMeetingEnd, .awaitingPostMeetingDecision, .breakElapsedAwaitingUnlock:
+        case .idle, .awaitingMeetingEnd, .awaitingPostMeetingDecision, .breakElapsedAwaitingUnlock, .paused:
             false
         }
 
@@ -249,6 +274,14 @@ final class AppCoordinator {
 
     private func isAwaitingPostMeetingDecision(_ state: PomodoroState) -> Bool {
         if case .awaitingPostMeetingDecision = state {
+            return true
+        }
+
+        return false
+    }
+
+    private func isBreakElapsedAwaitingUnlock(_ state: PomodoroState?) -> Bool {
+        if case .breakElapsedAwaitingUnlock = state {
             return true
         }
 
