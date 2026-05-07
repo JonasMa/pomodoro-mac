@@ -150,6 +150,25 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(effects, [])
     }
 
+    func test_updatingWorkDuration_appliesToNextWorkBlockOnly() {
+        var engine = PomodoroEngine(workDuration: 4, shortBreakDuration: 1, longBreakDuration: 1)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+
+        engine.updateDurations(workDuration: 7, shortBreakDuration: 1, longBreakDuration: 1)
+
+        XCTAssertEqual(engine.state, .work(remaining: 3))
+
+        while case let .work(remaining) = engine.state, remaining > 0 {
+            _ = engine.handle(.tick)
+        }
+        _ = engine.handle(.meetingActive(false))
+        _ = engine.handle(.screenUnlocked)
+        _ = engine.handle(.tick)
+
+        XCTAssertEqual(engine.state, .work(remaining: 7))
+    }
+
     func test_unlockDuringBreak_marksBreakUnlockedWithoutStartingWorkEarly() {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 3, longBreakDuration: 3)
         _ = engine.handle(.start)
@@ -213,6 +232,19 @@ final class PomodoroEngineTests: XCTestCase {
         runFullCycle(&engine, breakDurationToExpect: 3)
     }
 
+    func test_updatingShortBreakDuration_appliesToNextBreak() {
+        var engine = PomodoroEngine(workDuration: 2, shortBreakDuration: 3, longBreakDuration: 9)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+
+        engine.updateDurations(workDuration: 2, shortBreakDuration: 5, longBreakDuration: 9)
+
+        _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
+
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 5, locked: true))
+    }
+
     func test_fourthBreak_usesLongDuration() {
         var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 3, longBreakDuration: 9)
 
@@ -230,6 +262,35 @@ final class PomodoroEngineTests: XCTestCase {
         XCTAssertEqual(engine.state, .breakRunning(remaining: 9, locked: true))
         XCTAssertEqual(engine.cyclePosition, 3)
         XCTAssertEqual(meetingEffects, [.lockScreen])
+    }
+
+    func test_updatingLongBreakDuration_appliesToNextLongBreak() {
+        var engine = PomodoroEngine(workDuration: 1, shortBreakDuration: 3, longBreakDuration: 9)
+
+        runFullCycle(&engine, breakDurationToExpect: 3)
+        runFullCycle(&engine, breakDurationToExpect: 3)
+        runFullCycle(&engine, breakDurationToExpect: 3)
+        XCTAssertEqual(engine.cyclePosition, 3)
+
+        engine.updateDurations(workDuration: 1, shortBreakDuration: 3, longBreakDuration: 12)
+
+        _ = engine.handle(.tick)
+        _ = engine.handle(.meetingActive(false))
+
+        XCTAssertEqual(engine.state, .breakRunning(remaining: 12, locked: true))
+    }
+
+    func test_inFlightWorkBlockKeepsItsRemainingAfterDurationUpdate() {
+        var engine = PomodoroEngine(workDuration: 5, shortBreakDuration: 1, longBreakDuration: 1)
+        _ = engine.handle(.start)
+        _ = engine.handle(.tick)
+
+        engine.updateDurations(workDuration: 10, shortBreakDuration: 1, longBreakDuration: 1)
+
+        let effects = engine.handle(.tick)
+
+        XCTAssertEqual(engine.state, .work(remaining: 3))
+        XCTAssertEqual(effects, [])
     }
 
     func test_cyclePositionResetsAfterFourthBreak() {

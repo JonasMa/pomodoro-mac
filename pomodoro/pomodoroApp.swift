@@ -6,7 +6,7 @@ struct pomodoroApp: App {
 
     var body: some Scene {
         Settings {
-            EmptyView()
+            PreferencesView(store: appDelegate.preferencesStore)
         }
     }
 }

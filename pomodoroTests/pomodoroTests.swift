@@ -72,6 +72,92 @@ struct AppCoordinatorTests {
         withExtendedLifetime(coordinator) {}
     }
 
+    @Test func breakEndedSoundEffect_isSuppressedWhenPreferencesSoundDisabled() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 1, locked: true)) { event, _, cyclePosition in
+            switch event {
+            case .tick:
+                return (.breakElapsedAwaitingUnlock, cyclePosition, [.playBreakEndedSound, .postLockScreenNotification])
+            default:
+                return (.breakRunning(remaining: 1, locked: true), cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let preferencesStore = FakePreferencesStore(soundEnabled: false)
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler(),
+            preferencesStore: preferencesStore
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(notifier.playBreakEndedSoundCount == 0)
+        #expect(notifier.postBreakEndedNotificationCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func breakEndedSoundEffect_firesWhenPreferencesSoundEnabled() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 1, locked: true)) { event, _, cyclePosition in
+            switch event {
+            case .tick:
+                return (.breakElapsedAwaitingUnlock, cyclePosition, [.playBreakEndedSound, .postLockScreenNotification])
+            default:
+                return (.breakRunning(remaining: 1, locked: true), cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let preferencesStore = FakePreferencesStore(soundEnabled: true)
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler(),
+            preferencesStore: preferencesStore
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(notifier.playBreakEndedSoundCount == 1)
+        #expect(notifier.postBreakEndedNotificationCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func preferenceChanges_updateEngineDurations() {
+        let engine = FakeEngine(initialState: .idle)
+        let preferencesStore = FakePreferencesStore(
+            workDuration: 60,
+            shortBreakDuration: 120,
+            longBreakDuration: 180
+        )
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler(),
+            preferencesStore: preferencesStore
+        )
+
+        #expect(engine.updatedDurations == [DurationUpdate(work: 60, shortBreak: 120, longBreak: 180)])
+
+        preferencesStore.workDuration = 240
+        preferencesStore.shortBreakDuration = 300
+        preferencesStore.longBreakDuration = 360
+
+        #expect(engine.updatedDurations.last == DurationUpdate(work: 240, shortBreak: 300, longBreak: 360))
+        withExtendedLifetime(coordinator) {}
+    }
+
     @Test func expiredWorkQueriesMeetingDetectorBeforeRenderOrLock() {
         let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
             switch (state, event) {
@@ -780,6 +866,7 @@ private final class FakeEngine: PomodoroEngineDriving {
     var state: PomodoroState
     var cyclePosition: Int
     var handledEvents: [PomodoroEvent] = []
+    var updatedDurations: [DurationUpdate] = []
     private let transition: (PomodoroEvent, PomodoroState, Int) -> (PomodoroState, Int, [PomodoroEffect])
 
     init(
@@ -801,6 +888,22 @@ private final class FakeEngine: PomodoroEngineDriving {
         cyclePosition = nextCyclePosition
         return effects
     }
+
+    func updateDurations(workDuration: Int, shortBreakDuration: Int, longBreakDuration: Int) {
+        updatedDurations.append(
+            DurationUpdate(
+                work: workDuration,
+                shortBreak: shortBreakDuration,
+                longBreak: longBreakDuration
+            )
+        )
+    }
+}
+
+private struct DurationUpdate: Equatable {
+    let work: Int
+    let shortBreak: Int
+    let longBreak: Int
 }
 
 private final class FakePrompt: PostMeetingPrompting {
@@ -841,6 +944,7 @@ private final class FakeMenuBar: MenuRendering {
     var onResume: () -> Void = {}
     var onSkip: () -> Void = {}
     var onReset: () -> Void = {}
+    var onOpenPreferences: () -> Void = {}
     var renderedStates: [PomodoroState] = []
     var renderedCyclePositions: [Int] = []
     var onRender: ((PomodoroState) -> Void)?
@@ -849,6 +953,38 @@ private final class FakeMenuBar: MenuRendering {
         renderedStates.append(state)
         renderedCyclePositions.append(cyclePosition)
         onRender?(state)
+    }
+}
+
+private final class FakePreferencesStore: PreferencesStoring {
+    var workDuration: Int {
+        didSet { onChange?() }
+    }
+
+    var shortBreakDuration: Int {
+        didSet { onChange?() }
+    }
+
+    var longBreakDuration: Int {
+        didSet { onChange?() }
+    }
+
+    var soundEnabled: Bool {
+        didSet { onChange?() }
+    }
+
+    var onChange: (() -> Void)?
+
+    init(
+        workDuration: Int = 25 * 60,
+        shortBreakDuration: Int = 5 * 60,
+        longBreakDuration: Int = 15 * 60,
+        soundEnabled: Bool = true
+    ) {
+        self.workDuration = workDuration
+        self.shortBreakDuration = shortBreakDuration
+        self.longBreakDuration = longBreakDuration
+        self.soundEnabled = soundEnabled
     }
 }
 
