@@ -7,6 +7,8 @@ protocol UserNotificationCentering: AnyObject {
     func notificationSettings(_ completion: @escaping (NotificationSettingsSnapshot) -> Void)
     func requestAuthorization(options: UNAuthorizationOptions, completion: @escaping (Bool, Error?) -> Void)
     func add(_ request: UNNotificationRequest, withCompletionHandler completionHandler: ((Error?) -> Void)?)
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String])
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String])
     var delegate: UNUserNotificationCenterDelegate? { get set }
 }
 
@@ -68,6 +70,11 @@ final class Notifier: NSObject, Notifying {
                 return
             }
         }
+    }
+
+    func cancelBreakEndedNotification() {
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["break-ended"])
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ["break-ended"])
     }
 
     func postBreakEndedNotification() {
@@ -149,6 +156,14 @@ final class UserNotificationCenterAdapter: UserNotificationCentering {
 
     func add(_ request: UNNotificationRequest, withCompletionHandler completionHandler: ((Error?) -> Void)?) {
         center.add(request, withCompletionHandler: completionHandler)
+    }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     var delegate: UNUserNotificationCenterDelegate? {

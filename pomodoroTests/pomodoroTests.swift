@@ -546,6 +546,221 @@ struct AppCoordinatorTests {
         #expect(request?.identifier == "break-ended")
     }
 
+    @Test func pauseStopsTicker() {
+        let engine = FakeEngine(initialState: .work(remaining: 10)) { event, state, cyclePosition in
+            switch (state, event) {
+            case let (.work(remaining), .pause):
+                return (.paused(.work(remaining: remaining)), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let tickScheduler = FakeTickScheduler()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: tickScheduler
+        )
+
+        #expect(tickScheduler.startCount == 1)
+        coordinator.handle(.pause)
+
+        #expect(tickScheduler.stopCount == 1)
+        #expect(tickScheduler.startCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func resumeRestartsTicker() {
+        let engine = FakeEngine(initialState: .paused(.work(remaining: 5))) { event, state, cyclePosition in
+            switch (state, event) {
+            case let (.paused(.work(remaining)), .resume):
+                return (.work(remaining: remaining), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let tickScheduler = FakeTickScheduler()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: tickScheduler
+        )
+
+        #expect(tickScheduler.startCount == 0)
+        coordinator.handle(.resume)
+
+        #expect(tickScheduler.startCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func resetCancelsPendingBreakEndedNotification() {
+        let engine = FakeEngine(initialState: .breakElapsedAwaitingUnlock) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakElapsedAwaitingUnlock, .reset):
+                return (.idle, 0, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.reset)
+
+        #expect(notifier.cancelBreakEndedNotificationCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func skipFromBreakElapsedAwaitingUnlock_cancelsBreakEndedNotification() {
+        let engine = FakeEngine(initialState: .breakElapsedAwaitingUnlock) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakElapsedAwaitingUnlock, .skip):
+                return (.work(remaining: 5), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.skip)
+
+        #expect(notifier.cancelBreakEndedNotificationCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func screenUnlockedFromBreakElapsedAwaitingUnlock_cancelsBreakEndedNotification() {
+        let engine = FakeEngine(initialState: .breakElapsedAwaitingUnlock) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakElapsedAwaitingUnlock, .screenUnlocked):
+                return (.work(remaining: 5), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let unlockObserver = FakeUnlockObserver()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: unlockObserver,
+            tickScheduler: FakeTickScheduler()
+        )
+
+        unlockObserver.emitUnlock()
+
+        #expect(notifier.cancelBreakEndedNotificationCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func resetWhileAwaitingPostMeetingDecisionDismissesPopover() {
+        let engine = FakeEngine(initialState: .awaitingPostMeetingDecision) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.awaitingPostMeetingDecision, .reset):
+                return (.idle, 0, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let prompt = FakePrompt()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.reset)
+
+        #expect(prompt.setPresentedCalls.last == false)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func skipFromWorkInvokesMeetingQuery() {
+        let engine = FakeEngine(initialState: .work(remaining: 10)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.work, .skip):
+                return (.work(remaining: 0), cyclePosition, [])
+            case (.work(remaining: 0), .meetingActive(false)):
+                return (.breakRunning(remaining: 2, locked: true), cyclePosition, [.lockScreen])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let meetingDetector = FakeMeetingDetector(isMeetingActiveValue: false)
+        let queryLog = EventLog()
+        meetingDetector.onQuery = { queryLog.append("query") }
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler(),
+            meetingDetector: meetingDetector
+        )
+
+        queryLog.reset()
+        coordinator.handle(.skip)
+
+        #expect(queryLog.values == ["query"])
+        #expect(engine.handledEvents == [.skip, .meetingActive(false)])
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func menuBarCallbacksDispatchEvents() {
+        let engine = FakeEngine(initialState: .work(remaining: 5))
+        let menu = FakeMenuBar()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: menu,
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        menu.onPause()
+        menu.onResume()
+        menu.onSkip()
+        menu.onReset()
+
+        #expect(engine.handledEvents == [.pause, .resume, .skip, .reset])
+        withExtendedLifetime(coordinator) {}
+    }
+
     @Test func unlockObserverFiresForSessionActiveNotification() {
         let workspaceCenter = NotificationCenter()
         let observer = UnlockObserver(workspaceNotificationCenter: workspaceCenter)
@@ -622,6 +837,10 @@ private final class ImmediatelyDismissingPrompt: PostMeetingPrompting {
 
 private final class FakeMenuBar: MenuRendering {
     var onStart: () -> Void = {}
+    var onPause: () -> Void = {}
+    var onResume: () -> Void = {}
+    var onSkip: () -> Void = {}
+    var onReset: () -> Void = {}
     var renderedStates: [PomodoroState] = []
     var renderedCyclePositions: [Int] = []
     var onRender: ((PomodoroState) -> Void)?
@@ -647,6 +866,7 @@ private final class FakeNotifier: Notifying {
     private(set) var requestAuthorizationCount = 0
     private(set) var playBreakEndedSoundCount = 0
     private(set) var postBreakEndedNotificationCount = 0
+    private(set) var cancelBreakEndedNotificationCount = 0
 
     func requestAuthorization() {
         requestAuthorizationCount += 1
@@ -658,6 +878,10 @@ private final class FakeNotifier: Notifying {
 
     func postBreakEndedNotification() {
         postBreakEndedNotificationCount += 1
+    }
+
+    func cancelBreakEndedNotification() {
+        cancelBreakEndedNotificationCount += 1
     }
 }
 
@@ -749,6 +973,10 @@ private final class FakeUserNotificationCenter: UserNotificationCentering {
         addedRequests.append(request)
         completionHandler?(nil)
     }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {}
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {}
 
     func finishStatusLookup() {
         statusCompletion?(status)

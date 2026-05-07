@@ -4,6 +4,10 @@ import PomodoroEngine
 final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     var onStart: () -> Void = {}
+    var onPause: () -> Void = {}
+    var onResume: () -> Void = {}
+    var onSkip: () -> Void = {}
+    var onReset: () -> Void = {}
     var onTakeBreak: () -> Void = {}
     var onSkipToNextWork: () -> Void = {}
     var onPassiveDismiss: () -> Void = {}
@@ -74,17 +78,27 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
             return " B \(formattedTime(remaining))"
         case .breakElapsedAwaitingUnlock:
             return " Break done"
+        case let .paused(.work(remaining)):
+            return " ⏸ \(formattedTime(remaining))"
+        case let .paused(.breakRunning(remaining, _)):
+            return " B ⏸ \(formattedTime(remaining))"
         }
     }
 
     private func buildMenu(for state: PomodoroState, cyclePosition: Int) -> NSMenu {
         let menu = NSMenu()
 
+        let actions = controlItems(for: state)
+        for action in actions {
+            menu.addItem(action)
+        }
+        if !actions.isEmpty {
+            menu.addItem(.separator())
+        }
+
         switch state {
         case .idle:
-            let item = NSMenuItem(title: "Start Work", action: #selector(startWork), keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
+            break
         case let .work(remaining):
             let title = "Working - \(formattedTime(remaining))"
             menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
@@ -103,6 +117,13 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         case .breakElapsedAwaitingUnlock:
             menu.addItem(NSMenuItem(title: "Break over - unlock to start work", action: nil, keyEquivalent: ""))
             menu.addItem(cycleItem(for: cyclePosition))
+        case let .paused(.work(remaining)):
+            menu.addItem(NSMenuItem(title: "Paused - Working \(formattedTime(remaining))", action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
+        case let .paused(.breakRunning(remaining, locked)):
+            let prefix = locked ? "Paused - Break (Locked)" : "Paused - Break"
+            menu.addItem(NSMenuItem(title: "\(prefix) \(formattedTime(remaining))", action: nil, keyEquivalent: ""))
+            menu.addItem(cycleItem(for: cyclePosition))
         }
 
         menu.addItem(.separator())
@@ -116,8 +137,60 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         return menu
     }
 
+    private func controlItems(for state: PomodoroState) -> [NSMenuItem] {
+        switch state {
+        case .idle:
+            return [actionItem(title: "Start Work", selector: #selector(startWork))]
+        case .work, .breakRunning:
+            return [
+                actionItem(title: "Pause", selector: #selector(pause)),
+                actionItem(title: "Skip", selector: #selector(skip)),
+                actionItem(title: "Reset", selector: #selector(reset))
+            ]
+        case .paused:
+            return [
+                actionItem(title: "Resume", selector: #selector(resume)),
+                actionItem(title: "Reset", selector: #selector(reset))
+            ]
+        case .awaitingMeetingEnd:
+            return [
+                actionItem(title: "Skip", selector: #selector(skip)),
+                actionItem(title: "Reset", selector: #selector(reset))
+            ]
+        case .awaitingPostMeetingDecision:
+            return [actionItem(title: "Reset", selector: #selector(reset))]
+        case .breakElapsedAwaitingUnlock:
+            return [
+                actionItem(title: "Skip", selector: #selector(skip)),
+                actionItem(title: "Reset", selector: #selector(reset))
+            ]
+        }
+    }
+
+    private func actionItem(title: String, selector: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
     @objc private func startWork() {
         onStart()
+    }
+
+    @objc private func pause() {
+        onPause()
+    }
+
+    @objc private func resume() {
+        onResume()
+    }
+
+    @objc private func skip() {
+        onSkip()
+    }
+
+    @objc private func reset() {
+        onReset()
     }
 
     @objc private func takeBreakClicked() {

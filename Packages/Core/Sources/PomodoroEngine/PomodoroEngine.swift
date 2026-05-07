@@ -1,5 +1,10 @@
 import Foundation
 
+public enum PausedSnapshot: Equatable, Sendable {
+    case work(remaining: Int)
+    case breakRunning(remaining: Int, locked: Bool)
+}
+
 public enum PomodoroState: Equatable, Sendable {
     case idle
     case work(remaining: Int)
@@ -7,6 +12,7 @@ public enum PomodoroState: Equatable, Sendable {
     case awaitingPostMeetingDecision
     case breakRunning(remaining: Int, locked: Bool)
     case breakElapsedAwaitingUnlock
+    case paused(PausedSnapshot)
 }
 
 public enum PostMeetingDecision: Equatable, Sendable {
@@ -20,6 +26,10 @@ public enum PomodoroEvent: Equatable, Sendable {
     case meetingActive(Bool)
     case screenUnlocked
     case postMeetingDecision(PostMeetingDecision)
+    case pause
+    case resume
+    case skip
+    case reset
 }
 
 public enum PomodoroEffect: Equatable, Sendable {
@@ -73,6 +83,54 @@ public struct PomodoroEngine: Sendable {
 
         case (.breakElapsedAwaitingUnlock, .screenUnlocked):
             state = .work(remaining: workDuration)
+            return []
+
+        case let (.work(remaining), .pause):
+            state = .paused(.work(remaining: remaining))
+            return []
+
+        case let (.breakRunning(remaining, locked), .pause):
+            state = .paused(.breakRunning(remaining: remaining, locked: locked))
+            return []
+
+        case let (.paused(.work(remaining)), .resume):
+            state = .work(remaining: remaining)
+            return []
+
+        case let (.paused(.breakRunning(remaining, locked)), .resume):
+            state = .breakRunning(remaining: remaining, locked: locked)
+            return []
+
+        case let (.paused(.breakRunning(remaining, true)), .screenUnlocked):
+            state = .paused(.breakRunning(remaining: remaining, locked: false))
+            return []
+
+        case (.work, .skip):
+            state = .work(remaining: 0)
+            return []
+
+        case (.breakRunning, .skip):
+            cyclePosition = (cyclePosition + 1) % 4
+            state = .work(remaining: workDuration)
+            return []
+
+        case (.awaitingMeetingEnd, .skip):
+            state = .awaitingPostMeetingDecision
+            return []
+
+        case (.breakElapsedAwaitingUnlock, .skip):
+            state = .work(remaining: workDuration)
+            return []
+
+        case (.idle, .reset):
+            return []
+
+        // Reset returns to idle from any non-idle state. Note: cannot unlock
+        // the screen — macOS has no public unlock API, so if reset fires while
+        // the screen is locked the user must still type their password.
+        case (_, .reset):
+            state = .idle
+            cyclePosition = 0
             return []
 
         default:
