@@ -28,16 +28,19 @@ final class Notifier: NSObject, Notifying {
     private let notificationCenter: any UserNotificationCentering
     private let promptController: any NotificationPromptControlling
     private let dispatchToMain: (@escaping () -> Void) -> Void
+    private let formatBreakEndTime: (Date) -> String
 
     init(
         notificationCenter: any UserNotificationCentering = UserNotificationCenterAdapter(),
         promptController: any NotificationPromptControlling = AppNotificationPromptController(),
+        formatBreakEndTime: @escaping (Date) -> String = { Notifier.defaultBreakEndTimeString(for: $0) },
         dispatchToMain: @escaping (@escaping () -> Void) -> Void = { work in
             DispatchQueue.main.async(execute: work)
         }
     ) {
         self.notificationCenter = notificationCenter
         self.promptController = promptController
+        self.formatBreakEndTime = formatBreakEndTime
         self.dispatchToMain = dispatchToMain
         super.init()
         self.notificationCenter.delegate = self
@@ -70,6 +73,32 @@ final class Notifier: NSObject, Notifying {
                 return
             }
         }
+    }
+
+    func postLockedBreakStartedNotification(endDate: Date) {
+        let content = UNMutableNotificationContent()
+        content.title = "Break started"
+        content.body = "Break ends at \(formatBreakEndTime(endDate))."
+        content.sound = nil
+
+        let request = UNNotificationRequest(
+            identifier: "break-started",
+            content: content,
+            trigger: nil
+        )
+
+        notificationCenter.add(request) { error in
+            if let error {
+                Self.log("failed to post locked-break notification: \(error.localizedDescription)")
+            } else {
+                Self.log("posted locked-break notification")
+            }
+        }
+    }
+
+    func cancelLockedBreakStartedNotification() {
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["break-started"])
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ["break-started"])
     }
 
     func cancelBreakEndedNotification() {
@@ -111,6 +140,17 @@ final class Notifier: NSObject, Notifying {
 
     private static func log(_ message: String) {
         FileHandle.standardError.write(Data("Notifier: \(message)\n".utf8))
+    }
+
+    nonisolated static func defaultBreakEndTimeString(
+        for date: Date,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.locale = locale
+        style.timeZone = timeZone
+        return date.formatted(style)
     }
 }
 

@@ -33,6 +33,8 @@ protocol ScreenLocking {
 
 protocol Notifying {
     func requestAuthorization()
+    func postLockedBreakStartedNotification(endDate: Date)
+    func cancelLockedBreakStartedNotification()
     func playBreakEndedSound()
     func postBreakEndedNotification()
     func cancelBreakEndedNotification()
@@ -130,6 +132,7 @@ final class AppCoordinator {
     private let tickScheduler: any TickScheduling
     private let meetingDetector: any MeetingDetecting
     private let preferencesStore: any PreferencesStoring
+    private let now: () -> Date
     private var isTicking = false
     private var isApplyingDecision = false
 
@@ -155,7 +158,8 @@ final class AppCoordinator {
         unlockObserver: any UnlockObserving = UnlockObserver(),
         tickScheduler: any TickScheduling = RunLoopTickScheduler(),
         meetingDetector: any MeetingDetecting = SystemMeetingDetector(),
-        preferencesStore: any PreferencesStoring = PreferencesStore()
+        preferencesStore: any PreferencesStoring = PreferencesStore(),
+        now: @escaping () -> Date = Date.init
     ) {
         self.engine = engine
         self.menuBar = menuBar
@@ -166,6 +170,7 @@ final class AppCoordinator {
         self.tickScheduler = tickScheduler
         self.meetingDetector = meetingDetector
         self.preferencesStore = preferencesStore
+        self.now = now
 
         self.engine.updateDurations(
             workDuration: preferencesStore.workDuration,
@@ -245,6 +250,12 @@ final class AppCoordinator {
             notifier.cancelBreakEndedNotification()
         }
 
+        if isLockedBreak(previousState),
+           !isLockedBreak(engine.state)
+        {
+            notifier.cancelLockedBreakStartedNotification()
+        }
+
         for effect in effects {
             apply(effect)
         }
@@ -262,6 +273,11 @@ final class AppCoordinator {
     private func apply(_ effect: PomodoroEffect) {
         switch effect {
         case .lockScreen:
+            if case let .breakRunning(remaining, true) = engine.state {
+                notifier.postLockedBreakStartedNotification(
+                    endDate: now().addingTimeInterval(TimeInterval(remaining))
+                )
+            }
             screenLocker.lockScreen()
         case .playBreakEndedSound:
             if preferencesStore.soundEnabled {
@@ -333,6 +349,14 @@ final class AppCoordinator {
 
     private func isBreakElapsedAwaitingUnlock(_ state: PomodoroState?) -> Bool {
         if case .breakElapsedAwaitingUnlock = state {
+            return true
+        }
+
+        return false
+    }
+
+    private func isLockedBreak(_ state: PomodoroState?) -> Bool {
+        if case .breakRunning(remaining: _, locked: true) = state {
             return true
         }
 
