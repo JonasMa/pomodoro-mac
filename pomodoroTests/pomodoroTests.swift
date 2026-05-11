@@ -670,7 +670,6 @@ struct AppCoordinatorTests {
 
         #expect(formatted == "14:05")
     }
-
     @Test func pauseStopsTicker() {
         let engine = FakeEngine(initialState: .work(remaining: 10)) { event, state, cyclePosition in
             switch (state, event) {
