@@ -650,26 +650,27 @@ struct AppCoordinatorTests {
         #expect(request?.content.body == "Break ends at 14:05.")
     }
 
-    @Test func defaultBreakEndTimeString_includesDayPeriodForTwelveHourLocales() {
-        let formatted = Notifier.defaultBreakEndTimeString(
+    @Test func defaultBreakEndTimeString_includesDayPeriodForTwelveHourLocales() throws {
+        let formatted = try Notifier.defaultBreakEndTimeString(
             for: Date(timeIntervalSince1970: 14 * 60 * 60 + 5 * 60),
             locale: Locale(identifier: "en_US"),
-            timeZone: TimeZone(secondsFromGMT: 0)!
+            timeZone: #require(TimeZone(secondsFromGMT: 0))
         )
 
         #expect(formatted.contains("2:05"))
         #expect(formatted.contains("PM"))
     }
 
-    @Test func defaultBreakEndTimeString_preservesTwentyFourHourLocales() {
-        let formatted = Notifier.defaultBreakEndTimeString(
+    @Test func defaultBreakEndTimeString_preservesTwentyFourHourLocales() throws {
+        let formatted = try Notifier.defaultBreakEndTimeString(
             for: Date(timeIntervalSince1970: 14 * 60 * 60 + 5 * 60),
             locale: Locale(identifier: "de_DE"),
-            timeZone: TimeZone(secondsFromGMT: 0)!
+            timeZone: #require(TimeZone(secondsFromGMT: 0))
         )
 
         #expect(formatted == "14:05")
     }
+
     @Test func pauseStopsTicker() {
         let engine = FakeEngine(initialState: .work(remaining: 10)) { event, state, cyclePosition in
             switch (state, event) {
@@ -805,7 +806,7 @@ struct AppCoordinatorTests {
     }
 
     @Test func lockedBreakStartPostsLockScreenTimingNotification() {
-        let fixedNow = Date(timeIntervalSince1970: 10_000)
+        let fixedNow = Date(timeIntervalSince1970: 10000)
         let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
             switch (state, event) {
             case (.work(remaining: 1), .tick):
