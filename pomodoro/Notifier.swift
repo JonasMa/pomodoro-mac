@@ -142,7 +142,7 @@ final class Notifier: NSObject, Notifying {
         FileHandle.standardError.write(Data("Notifier: \(message)\n".utf8))
     }
 
-    nonisolated private static func lockedBreakBody(durationSeconds: Int) -> String {
+    private nonisolated static func lockedBreakBody(durationSeconds: Int) -> String {
         let minutes = max(1, durationSeconds / 60)
         let unit = minutes == 1 ? "minute" : "minutes"
         return "Break for \(minutes) \(unit)."
