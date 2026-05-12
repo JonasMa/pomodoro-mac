@@ -16,7 +16,6 @@ opt_in_rules:
   - first_where
   - last_where
   - sorted_first_last
-  - unused_import
   - redundant_nil_coalescing
   - closure_spacing
   - explicit_init
@@ -25,6 +24,9 @@ opt_in_rules:
   - prohibited_super_call
   - fatal_error_message
   - force_unwrapping
+
+analyzer_rules:
+  - unused_import
 
 line_length:
   warning: 140

@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "DD49A2512FA9F120002F23A2"
-               BuildableName = "pomodoro.app"
+               BuildableName = "Pomodoro.app"
                BlueprintName = "pomodoro"
                ReferencedContainer = "container:pomodoro.xcodeproj">
             </BuildableReference>
@@ -70,7 +70,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "DD49A2512FA9F120002F23A2"
-            BuildableName = "pomodoro.app"
+            BuildableName = "Pomodoro.app"
             BlueprintName = "pomodoro"
             ReferencedContainer = "container:pomodoro.xcodeproj">
          </BuildableReference>
@@ -87,7 +87,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "DD49A2512FA9F120002F23A2"
-            BuildableName = "pomodoro.app"
+            BuildableName = "Pomodoro.app"
             BlueprintName = "pomodoro"
             ReferencedContainer = "container:pomodoro.xcodeproj">
          </BuildableReference>

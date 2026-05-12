@@ -72,6 +72,35 @@ final class Notifier: NSObject, Notifying {
         }
     }
 
+    func postLockedBreakStartedNotification(durationSeconds: Int) {
+        let content = UNMutableNotificationContent()
+        content.title = "Break started"
+        content.body = Self.lockedBreakBody(durationSeconds: durationSeconds)
+        content.sound = nil
+        content.interruptionLevel = .timeSensitive
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+
+        let request = UNNotificationRequest(
+            identifier: "break-started",
+            content: content,
+            trigger: trigger
+        )
+
+        notificationCenter.add(request) { error in
+            if let error {
+                Self.log("failed to post locked-break notification: \(error.localizedDescription)")
+            } else {
+                Self.log("posted locked-break notification")
+            }
+        }
+    }
+
+    func cancelLockedBreakStartedNotification() {
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: ["break-started"])
+        notificationCenter.removeDeliveredNotifications(withIdentifiers: ["break-started"])
+    }
+
     func cancelBreakEndedNotification() {
         notificationCenter.removePendingNotificationRequests(withIdentifiers: ["break-ended"])
         notificationCenter.removeDeliveredNotifications(withIdentifiers: ["break-ended"])
@@ -111,6 +140,12 @@ final class Notifier: NSObject, Notifying {
 
     private static func log(_ message: String) {
         FileHandle.standardError.write(Data("Notifier: \(message)\n".utf8))
+    }
+
+    private nonisolated static func lockedBreakBody(durationSeconds: Int) -> String {
+        let minutes = max(1, durationSeconds / 60)
+        let unit = minutes == 1 ? "minute" : "minutes"
+        return "Break for \(minutes) \(unit)."
     }
 }
 

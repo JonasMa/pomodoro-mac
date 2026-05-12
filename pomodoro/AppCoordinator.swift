@@ -33,6 +33,8 @@ protocol ScreenLocking {
 
 protocol Notifying {
     func requestAuthorization()
+    func postLockedBreakStartedNotification(durationSeconds: Int)
+    func cancelLockedBreakStartedNotification()
     func playBreakEndedSound()
     func postBreakEndedNotification()
     func cancelBreakEndedNotification()
@@ -245,6 +247,12 @@ final class AppCoordinator {
             notifier.cancelBreakEndedNotification()
         }
 
+        if isLockedBreak(previousState),
+           !isLockedBreak(engine.state)
+        {
+            notifier.cancelLockedBreakStartedNotification()
+        }
+
         for effect in effects {
             apply(effect)
         }
@@ -262,6 +270,9 @@ final class AppCoordinator {
     private func apply(_ effect: PomodoroEffect) {
         switch effect {
         case .lockScreen:
+            if case let .breakRunning(remaining, true) = engine.state {
+                notifier.postLockedBreakStartedNotification(durationSeconds: remaining)
+            }
             screenLocker.lockScreen()
         case .playBreakEndedSound:
             if preferencesStore.soundEnabled {
@@ -333,6 +344,14 @@ final class AppCoordinator {
 
     private func isBreakElapsedAwaitingUnlock(_ state: PomodoroState?) -> Bool {
         if case .breakElapsedAwaitingUnlock = state {
+            return true
+        }
+
+        return false
+    }
+
+    private func isLockedBreak(_ state: PomodoroState?) -> Bool {
+        if case .breakRunning(remaining: _, locked: true) = state {
             return true
         }
 

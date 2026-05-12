@@ -632,6 +632,25 @@ struct AppCoordinatorTests {
         #expect(request?.identifier == "break-ended")
     }
 
+    @Test func notifierPostsLockedBreakStartedNotificationWithEndTime() {
+        let center = FakeUserNotificationCenter(status: .authorized)
+        let notifier = Notifier(
+            notificationCenter: center,
+            promptController: FakePromptController(),
+            dispatchToMain: { work in work() }
+        )
+
+        notifier.postLockedBreakStartedNotification(durationSeconds: 300)
+
+        let request = center.addedRequests.last
+        let trigger = request?.trigger as? UNTimeIntervalNotificationTrigger
+
+        #expect(request?.identifier == "break-started")
+        #expect(request?.content.body == "Break for 5 minutes.")
+        #expect(request?.content.interruptionLevel == .timeSensitive)
+        #expect(trigger?.timeInterval == 1)
+    }
+
     @Test func pauseStopsTicker() {
         let engine = FakeEngine(initialState: .work(remaining: 10)) { event, state, cyclePosition in
             switch (state, event) {
@@ -763,6 +782,59 @@ struct AppCoordinatorTests {
         unlockObserver.emitUnlock()
 
         #expect(notifier.cancelBreakEndedNotificationCount == 1)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func lockedBreakStartPostsLockScreenTimingNotification() {
+        let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.work(remaining: 1), .tick):
+                return (.breakRunning(remaining: 120, locked: true), cyclePosition, [.lockScreen])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(notifier.lockedBreakStartedNotificationDurations == [120])
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func unlockingLockedBreakCancelsLockScreenTimingNotification() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 120, locked: true)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakRunning(remaining: 120, locked: true), .screenUnlocked):
+                return (.breakRunning(remaining: 120, locked: false), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let unlockObserver = FakeUnlockObserver()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: unlockObserver,
+            tickScheduler: FakeTickScheduler()
+        )
+
+        unlockObserver.emitUnlock()
+
+        #expect(notifier.cancelLockedBreakStartedNotificationCount == 1)
         withExtendedLifetime(coordinator) {}
     }
 
@@ -1000,12 +1072,22 @@ private final class FakeScreenLocker: ScreenLocking {
 
 private final class FakeNotifier: Notifying {
     private(set) var requestAuthorizationCount = 0
+    private(set) var lockedBreakStartedNotificationDurations: [Int] = []
+    private(set) var cancelLockedBreakStartedNotificationCount = 0
     private(set) var playBreakEndedSoundCount = 0
     private(set) var postBreakEndedNotificationCount = 0
     private(set) var cancelBreakEndedNotificationCount = 0
 
     func requestAuthorization() {
         requestAuthorizationCount += 1
+    }
+
+    func postLockedBreakStartedNotification(durationSeconds: Int) {
+        lockedBreakStartedNotificationDurations.append(durationSeconds)
+    }
+
+    func cancelLockedBreakStartedNotification() {
+        cancelLockedBreakStartedNotificationCount += 1
     }
 
     func playBreakEndedSound() {
