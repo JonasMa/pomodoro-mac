@@ -637,38 +637,18 @@ struct AppCoordinatorTests {
         let notifier = Notifier(
             notificationCenter: center,
             promptController: FakePromptController(),
-            formatBreakEndTime: { _ in "14:05" },
             dispatchToMain: { work in work() }
         )
 
-        notifier.postLockedBreakStartedNotification(endDate: Date(timeIntervalSince1970: 0))
+        notifier.postLockedBreakStartedNotification(durationSeconds: 300)
 
         let request = center.addedRequests.last
+        let trigger = request?.trigger as? UNTimeIntervalNotificationTrigger
 
         #expect(request?.identifier == "break-started")
-        #expect(request?.trigger == nil)
-        #expect(request?.content.body == "Break ends at 14:05.")
-    }
-
-    @Test func defaultBreakEndTimeString_includesDayPeriodForTwelveHourLocales() throws {
-        let formatted = try Notifier.defaultBreakEndTimeString(
-            for: Date(timeIntervalSince1970: 14 * 60 * 60 + 5 * 60),
-            locale: Locale(identifier: "en_US"),
-            timeZone: #require(TimeZone(secondsFromGMT: 0))
-        )
-
-        #expect(formatted.contains("2:05"))
-        #expect(formatted.contains("PM"))
-    }
-
-    @Test func defaultBreakEndTimeString_preservesTwentyFourHourLocales() throws {
-        let formatted = try Notifier.defaultBreakEndTimeString(
-            for: Date(timeIntervalSince1970: 14 * 60 * 60 + 5 * 60),
-            locale: Locale(identifier: "de_DE"),
-            timeZone: #require(TimeZone(secondsFromGMT: 0))
-        )
-
-        #expect(formatted == "14:05")
+        #expect(request?.content.body == "Break for 5 minutes.")
+        #expect(request?.content.interruptionLevel == .timeSensitive)
+        #expect(trigger?.timeInterval == 1)
     }
 
     @Test func pauseStopsTicker() {
@@ -806,7 +786,6 @@ struct AppCoordinatorTests {
     }
 
     @Test func lockedBreakStartPostsLockScreenTimingNotification() {
-        let fixedNow = Date(timeIntervalSince1970: 10000)
         let engine = FakeEngine(initialState: .work(remaining: 1)) { event, state, cyclePosition in
             switch (state, event) {
             case (.work(remaining: 1), .tick):
@@ -823,13 +802,12 @@ struct AppCoordinatorTests {
             screenLocker: FakeScreenLocker(),
             notifier: notifier,
             unlockObserver: FakeUnlockObserver(),
-            tickScheduler: FakeTickScheduler(),
-            now: { fixedNow }
+            tickScheduler: FakeTickScheduler()
         )
 
         coordinator.handle(.tick)
 
-        #expect(notifier.lockedBreakStartedNotificationDates == [fixedNow.addingTimeInterval(120)])
+        #expect(notifier.lockedBreakStartedNotificationDurations == [120])
         withExtendedLifetime(coordinator) {}
     }
 
@@ -1094,7 +1072,7 @@ private final class FakeScreenLocker: ScreenLocking {
 
 private final class FakeNotifier: Notifying {
     private(set) var requestAuthorizationCount = 0
-    private(set) var lockedBreakStartedNotificationDates: [Date] = []
+    private(set) var lockedBreakStartedNotificationDurations: [Int] = []
     private(set) var cancelLockedBreakStartedNotificationCount = 0
     private(set) var playBreakEndedSoundCount = 0
     private(set) var postBreakEndedNotificationCount = 0
@@ -1104,8 +1082,8 @@ private final class FakeNotifier: Notifying {
         requestAuthorizationCount += 1
     }
 
-    func postLockedBreakStartedNotification(endDate: Date) {
-        lockedBreakStartedNotificationDates.append(endDate)
+    func postLockedBreakStartedNotification(durationSeconds: Int) {
+        lockedBreakStartedNotificationDurations.append(durationSeconds)
     }
 
     func cancelLockedBreakStartedNotification() {

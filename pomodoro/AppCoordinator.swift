@@ -33,7 +33,7 @@ protocol ScreenLocking {
 
 protocol Notifying {
     func requestAuthorization()
-    func postLockedBreakStartedNotification(endDate: Date)
+    func postLockedBreakStartedNotification(durationSeconds: Int)
     func cancelLockedBreakStartedNotification()
     func playBreakEndedSound()
     func postBreakEndedNotification()
@@ -132,7 +132,6 @@ final class AppCoordinator {
     private let tickScheduler: any TickScheduling
     private let meetingDetector: any MeetingDetecting
     private let preferencesStore: any PreferencesStoring
-    private let now: () -> Date
     private var isTicking = false
     private var isApplyingDecision = false
 
@@ -158,8 +157,7 @@ final class AppCoordinator {
         unlockObserver: any UnlockObserving = UnlockObserver(),
         tickScheduler: any TickScheduling = RunLoopTickScheduler(),
         meetingDetector: any MeetingDetecting = SystemMeetingDetector(),
-        preferencesStore: any PreferencesStoring = PreferencesStore(),
-        now: @escaping () -> Date = Date.init
+        preferencesStore: any PreferencesStoring = PreferencesStore()
     ) {
         self.engine = engine
         self.menuBar = menuBar
@@ -170,7 +168,6 @@ final class AppCoordinator {
         self.tickScheduler = tickScheduler
         self.meetingDetector = meetingDetector
         self.preferencesStore = preferencesStore
-        self.now = now
 
         self.engine.updateDurations(
             workDuration: preferencesStore.workDuration,
@@ -274,9 +271,7 @@ final class AppCoordinator {
         switch effect {
         case .lockScreen:
             if case let .breakRunning(remaining, true) = engine.state {
-                notifier.postLockedBreakStartedNotification(
-                    endDate: now().addingTimeInterval(TimeInterval(remaining))
-                )
+                notifier.postLockedBreakStartedNotification(durationSeconds: remaining)
             }
             screenLocker.lockScreen()
         case .playBreakEndedSound:

@@ -28,19 +28,16 @@ final class Notifier: NSObject, Notifying {
     private let notificationCenter: any UserNotificationCentering
     private let promptController: any NotificationPromptControlling
     private let dispatchToMain: (@escaping () -> Void) -> Void
-    private let formatBreakEndTime: (Date) -> String
 
     init(
         notificationCenter: any UserNotificationCentering = UserNotificationCenterAdapter(),
         promptController: any NotificationPromptControlling = AppNotificationPromptController(),
-        formatBreakEndTime: @escaping (Date) -> String = { Notifier.defaultBreakEndTimeString(for: $0) },
         dispatchToMain: @escaping (@escaping () -> Void) -> Void = { work in
             DispatchQueue.main.async(execute: work)
         }
     ) {
         self.notificationCenter = notificationCenter
         self.promptController = promptController
-        self.formatBreakEndTime = formatBreakEndTime
         self.dispatchToMain = dispatchToMain
         super.init()
         self.notificationCenter.delegate = self
@@ -75,16 +72,19 @@ final class Notifier: NSObject, Notifying {
         }
     }
 
-    func postLockedBreakStartedNotification(endDate: Date) {
+    func postLockedBreakStartedNotification(durationSeconds: Int) {
         let content = UNMutableNotificationContent()
         content.title = "Break started"
-        content.body = "Break ends at \(formatBreakEndTime(endDate))."
+        content.body = Self.lockedBreakBody(durationSeconds: durationSeconds)
         content.sound = nil
+        content.interruptionLevel = .timeSensitive
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
 
         let request = UNNotificationRequest(
             identifier: "break-started",
             content: content,
-            trigger: nil
+            trigger: trigger
         )
 
         notificationCenter.add(request) { error in
@@ -142,15 +142,10 @@ final class Notifier: NSObject, Notifying {
         FileHandle.standardError.write(Data("Notifier: \(message)\n".utf8))
     }
 
-    nonisolated static func defaultBreakEndTimeString(
-        for date: Date,
-        locale: Locale = .autoupdatingCurrent,
-        timeZone: TimeZone = .autoupdatingCurrent
-    ) -> String {
-        var style = Date.FormatStyle(date: .omitted, time: .shortened)
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+    nonisolated private static func lockedBreakBody(durationSeconds: Int) -> String {
+        let minutes = max(1, durationSeconds / 60)
+        let unit = minutes == 1 ? "minute" : "minutes"
+        return "Break for \(minutes) \(unit)."
     }
 }
 
