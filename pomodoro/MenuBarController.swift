@@ -1,7 +1,7 @@
 import AppKit
 import PomodoroEngine
 
-final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NSPopoverDelegate {
+final class MenuBarController: NSObject, MenuRendering, StatusItemPrompting, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     var onStart: () -> Void = {}
     var onPause: () -> Void = {}
@@ -11,6 +11,7 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
     var onOpenPreferences: () -> Void = {}
     var onTakeBreak: () -> Void = {}
     var onSkipToNextWork: () -> Void = {}
+    var onContinueEarly: () -> Void = {}
     var onPassiveDismiss: () -> Void = {}
 
     private lazy var popover: NSPopover = {
@@ -18,7 +19,7 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         popover.behavior = .transient
         popover.delegate = self
         popover.contentViewController = NSViewController()
-        popover.contentViewController?.view = makePopoverContentView()
+        popover.contentViewController?.view = NSView(frame: .zero)
         return popover
     }()
 
@@ -45,12 +46,14 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         statusItem.menu = buildMenu(for: state, cyclePosition: cyclePosition)
     }
 
-    func setPresented(_ visible: Bool) {
-        if visible {
-            showPopover()
-        } else {
+    func setPrompt(_ prompt: StatusItemPrompt?) {
+        guard let prompt else {
             dismissPopover()
+            return
         }
+
+        popover.contentViewController?.view = makePopoverContentView(for: prompt)
+        showPopover()
     }
 
     private func showPopover() {
@@ -224,6 +227,21 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         onSkipToNextWork()
     }
 
+    @objc private func continueEarlyClicked() {
+        isApplyingButtonAction = true
+        defer { isApplyingButtonAction = false }
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        onContinueEarly()
+    }
+
+    @objc private func declineEarlyContinueClicked() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
         guard !isApplyingButtonAction else { return }
         onPassiveDismiss()
@@ -245,25 +263,48 @@ final class MenuBarController: NSObject, MenuRendering, PostMeetingPrompting, NS
         return String(format: "%02d:%02d", minutes, seconds)
     }
 
-    private func makePopoverContentView() -> NSView {
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 96))
+    private func makePopoverContentView(for prompt: StatusItemPrompt) -> NSView {
+        switch prompt {
+        case .postMeetingDecision:
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 96))
 
-        let title = NSTextField(labelWithString: "Meeting ended")
-        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-        title.frame = NSRect(x: 16, y: 64, width: 208, height: 20)
-        container.addSubview(title)
+            let title = NSTextField(labelWithString: "Meeting ended")
+            title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+            title.frame = NSRect(x: 16, y: 64, width: 208, height: 20)
+            container.addSubview(title)
 
-        let takeBreak = NSButton(title: "Take break", target: self, action: #selector(takeBreakClicked))
-        takeBreak.bezelStyle = .rounded
-        takeBreak.keyEquivalent = "\r"
-        takeBreak.frame = NSRect(x: 16, y: 16, width: 104, height: 32)
-        container.addSubview(takeBreak)
+            let takeBreak = NSButton(title: "Take break", target: self, action: #selector(takeBreakClicked))
+            takeBreak.bezelStyle = .rounded
+            takeBreak.keyEquivalent = "\r"
+            takeBreak.frame = NSRect(x: 16, y: 16, width: 104, height: 32)
+            container.addSubview(takeBreak)
 
-        let skip = NSButton(title: "Skip to next work", target: self, action: #selector(skipToNextWorkClicked))
-        skip.bezelStyle = .rounded
-        skip.frame = NSRect(x: 124, y: 16, width: 104, height: 32)
-        container.addSubview(skip)
+            let skip = NSButton(title: "Skip to next work", target: self, action: #selector(skipToNextWorkClicked))
+            skip.bezelStyle = .rounded
+            skip.frame = NSRect(x: 124, y: 16, width: 104, height: 32)
+            container.addSubview(skip)
 
-        return container
+            return container
+        case .earlyUnlockContinue:
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 96))
+
+            let title = NSTextField(labelWithString: "Continue early?")
+            title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+            title.frame = NSRect(x: 16, y: 64, width: 228, height: 20)
+            container.addSubview(title)
+
+            let continueEarly = NSButton(title: "Continue early", target: self, action: #selector(continueEarlyClicked))
+            continueEarly.bezelStyle = .rounded
+            continueEarly.keyEquivalent = "\r"
+            continueEarly.frame = NSRect(x: 16, y: 16, width: 112, height: 32)
+            container.addSubview(continueEarly)
+
+            let keepBreak = NSButton(title: "Keep break", target: self, action: #selector(declineEarlyContinueClicked))
+            keepBreak.bezelStyle = .rounded
+            keepBreak.frame = NSRect(x: 132, y: 16, width: 112, height: 32)
+            container.addSubview(keepBreak)
+
+            return container
+        }
     }
 }
