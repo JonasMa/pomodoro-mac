@@ -220,7 +220,7 @@ final class AppCoordinator {
         }
         prompt.onContinueEarly = { [weak self] in
             guard let self else { return }
-            self.applyPromptAction {
+            applyPromptAction {
                 self.handle(.skip)
             }
         }
