@@ -103,9 +103,7 @@ final class MenuBarController: NSObject, MenuRendering, StatusItemPrompting, NSP
         switch state {
         case .idle:
             break
-        case let .work(remaining):
-            let title = "Working - \(formattedTime(remaining))"
-            menu.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+        case .work:
             menu.addItem(cycleItem(for: cyclePosition))
         case .awaitingMeetingEnd:
             menu.addItem(NSMenuItem(title: "Working - \(formattedTime(0))", action: nil, keyEquivalent: ""))
