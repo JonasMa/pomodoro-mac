@@ -138,6 +138,29 @@ final class Notifier: NSObject, Notifying {
         }
     }
 
+    func postWorkStartedNotification() {
+        let content = UNMutableNotificationContent()
+        content.title = "Break finished"
+        content.body = "Break finished. Work resumed automatically."
+        content.sound = nil
+        content.interruptionLevel = .active
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        let request = UNNotificationRequest(
+            identifier: "work-started",
+            content: content,
+            trigger: trigger
+        )
+
+        notificationCenter.add(request) { error in
+            if let error {
+                Self.log("failed to schedule work-started notification: \(error.localizedDescription)")
+            } else {
+                Self.log("scheduled work-started notification")
+            }
+        }
+    }
+
     private static func log(_ message: String) {
         FileHandle.standardError.write(Data("Notifier: \(message)\n".utf8))
     }

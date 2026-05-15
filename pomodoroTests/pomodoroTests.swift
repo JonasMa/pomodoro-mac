@@ -5,7 +5,7 @@ import Testing
 import UserNotifications
 @testable import pomodoro
 
-struct AppCoordinatorTests {
+@MainActor struct AppCoordinatorTests {
     @Test func screenUnlockedIsForwardedToEngine() {
         let engine = FakeEngine(initialState: .breakElapsedAwaitingUnlock) { event, _, cyclePosition in
             switch event {
@@ -37,6 +37,7 @@ struct AppCoordinatorTests {
         #expect(menu.renderedStates == [.breakElapsedAwaitingUnlock, .work(remaining: 5)])
         #expect(menu.renderedCyclePositions == [0, 0])
         #expect(tickScheduler.startCount == 1)
+        #expect(notifier.postWorkStartedNotificationCount == 1)
         withExtendedLifetime(coordinator) {}
     }
 
@@ -261,7 +262,7 @@ struct AppCoordinatorTests {
         #expect(engine.handledEvents == [.meetingActive(false)])
         #expect(meetingDetector.stopPollingCount == 1)
         #expect(tickScheduler.startCount == 0)
-        #expect(prompt.setPresentedCalls.contains(true))
+        #expect(prompt.setPromptCalls.contains { $0 == .postMeetingDecision })
         withExtendedLifetime(coordinator) {}
     }
 
@@ -421,7 +422,7 @@ struct AppCoordinatorTests {
         coordinator.handle(.tick)
         coordinator.handle(.tick)
 
-        #expect(prompt.setPresentedCalls == [true, true, true])
+        #expect(prompt.setPromptCalls == [.some(.postMeetingDecision), .some(.postMeetingDecision), .some(.postMeetingDecision)])
         #expect(prompt.maxConcurrentShown == 1)
         withExtendedLifetime(coordinator) {}
     }
@@ -632,6 +633,25 @@ struct AppCoordinatorTests {
         #expect(request?.identifier == "break-ended")
     }
 
+    @Test func notifierSchedulesAutomaticWorkStartedNotification() {
+        let center = FakeUserNotificationCenter(status: .authorized)
+        let notifier = Notifier(
+            notificationCenter: center,
+            promptController: FakePromptController(),
+            dispatchToMain: { work in work() }
+        )
+
+        notifier.postWorkStartedNotification()
+
+        let request = center.addedRequests.last
+        let trigger = request?.trigger as? UNTimeIntervalNotificationTrigger
+
+        #expect(request?.identifier == "work-started")
+        #expect(request?.content.body == "Break finished. Work resumed automatically.")
+        #expect(request?.content.interruptionLevel == .active)
+        #expect(trigger?.timeInterval == 1)
+    }
+
     @Test func notifierPostsLockedBreakStartedNotificationWithEndTime() {
         let center = FakeUserNotificationCenter(status: .authorized)
         let notifier = Notifier(
@@ -768,11 +788,12 @@ struct AppCoordinatorTests {
             }
         }
         let notifier = FakeNotifier()
+        let prompt = FakePrompt()
         let unlockObserver = FakeUnlockObserver()
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
-            prompt: FakePrompt(),
+            prompt: prompt,
             screenLocker: FakeScreenLocker(),
             notifier: notifier,
             unlockObserver: unlockObserver,
@@ -821,11 +842,12 @@ struct AppCoordinatorTests {
             }
         }
         let notifier = FakeNotifier()
+        let prompt = FakePrompt()
         let unlockObserver = FakeUnlockObserver()
         let coordinator = AppCoordinator(
             engine: engine,
             menuBar: FakeMenuBar(),
-            prompt: FakePrompt(),
+            prompt: prompt,
             screenLocker: FakeScreenLocker(),
             notifier: notifier,
             unlockObserver: unlockObserver,
@@ -835,6 +857,97 @@ struct AppCoordinatorTests {
         unlockObserver.emitUnlock()
 
         #expect(notifier.cancelLockedBreakStartedNotificationCount == 1)
+        #expect(prompt.setPromptCalls.last == .some(.earlyUnlockContinue))
+        #expect(notifier.postWorkStartedNotificationCount == 0)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func continueEarlySkipsBreakWithoutAutomaticWorkStartedNotification() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 120, locked: true)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakRunning(remaining: 120, locked: true), .screenUnlocked):
+                return (.breakRunning(remaining: 120, locked: false), cyclePosition, [])
+            case (.breakRunning(remaining: 120, locked: false), .skip):
+                return (.work(remaining: 300), cyclePosition + 1, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let menu = FakeMenuBar()
+        let notifier = FakeNotifier()
+        let prompt = FakePrompt()
+        let unlockObserver = FakeUnlockObserver()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: menu,
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: unlockObserver,
+            tickScheduler: FakeTickScheduler()
+        )
+
+        unlockObserver.emitUnlock()
+        prompt.onContinueEarly()
+
+        #expect(engine.handledEvents == [.screenUnlocked, .skip])
+        #expect(menu.renderedCyclePositions.last == 1)
+        #expect(notifier.postWorkStartedNotificationCount == 0)
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func passiveDismissOfEarlyUnlockPromptLeavesBreakRunning() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 120, locked: true)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakRunning(remaining: 120, locked: true), .screenUnlocked):
+                return (.breakRunning(remaining: 120, locked: false), cyclePosition, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let prompt = FakePrompt()
+        let unlockObserver = FakeUnlockObserver()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: prompt,
+            screenLocker: FakeScreenLocker(),
+            notifier: FakeNotifier(),
+            unlockObserver: unlockObserver,
+            tickScheduler: FakeTickScheduler()
+        )
+
+        unlockObserver.emitUnlock()
+        prompt.onPassiveDismiss()
+
+        #expect(engine.handledEvents == [.screenUnlocked])
+        #expect(engine.state == .breakRunning(remaining: 120, locked: false))
+        withExtendedLifetime(coordinator) {}
+    }
+
+    @Test func unlockedBreakExpiryPostsAutomaticWorkStartedNotification() {
+        let engine = FakeEngine(initialState: .breakRunning(remaining: 1, locked: false)) { event, state, cyclePosition in
+            switch (state, event) {
+            case (.breakRunning(remaining: 1, locked: false), .tick):
+                return (.work(remaining: 300), cyclePosition + 1, [])
+            default:
+                return (state, cyclePosition, [])
+            }
+        }
+        let notifier = FakeNotifier()
+        let coordinator = AppCoordinator(
+            engine: engine,
+            menuBar: FakeMenuBar(),
+            prompt: FakePrompt(),
+            screenLocker: FakeScreenLocker(),
+            notifier: notifier,
+            unlockObserver: FakeUnlockObserver(),
+            tickScheduler: FakeTickScheduler()
+        )
+
+        coordinator.handle(.tick)
+
+        #expect(notifier.postWorkStartedNotificationCount == 1)
         withExtendedLifetime(coordinator) {}
     }
 
@@ -860,7 +973,7 @@ struct AppCoordinatorTests {
 
         coordinator.handle(.reset)
 
-        #expect(prompt.setPresentedCalls.last == false)
+        #expect(prompt.setPromptCalls.last == .some(nil))
         withExtendedLifetime(coordinator) {}
     }
 
@@ -921,13 +1034,35 @@ struct AppCoordinatorTests {
 
     @Test func unlockObserverFiresForSessionActiveNotification() {
         let workspaceCenter = NotificationCenter()
-        let observer = UnlockObserver(workspaceNotificationCenter: workspaceCenter)
+        let distributedCenter = NotificationCenter()
+        let observer = UnlockObserver(
+            workspaceNotificationCenter: workspaceCenter,
+            distributedNotificationCenter: distributedCenter
+        )
         let callback = Counter()
         observer.onUnlock = {
             callback.increment()
         }
 
         workspaceCenter.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+
+        #expect(callback.value == 1)
+        withExtendedLifetime(observer) {}
+    }
+
+    @Test func unlockObserverFiresForDistributedScreenUnlockNotification() {
+        let workspaceCenter = NotificationCenter()
+        let distributedCenter = NotificationCenter()
+        let observer = UnlockObserver(
+            workspaceNotificationCenter: workspaceCenter,
+            distributedNotificationCenter: distributedCenter
+        )
+        let callback = Counter()
+        observer.onUnlock = {
+            callback.increment()
+        }
+
+        distributedCenter.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
 
         #expect(callback.value == 1)
         withExtendedLifetime(observer) {}
@@ -978,33 +1113,35 @@ private struct DurationUpdate: Equatable {
     let longBreak: Int
 }
 
-private final class FakePrompt: PostMeetingPrompting {
+private final class FakePrompt: StatusItemPrompting {
     var onTakeBreak: () -> Void = {}
     var onSkipToNextWork: () -> Void = {}
+    var onContinueEarly: () -> Void = {}
     var onPassiveDismiss: () -> Void = {}
-    private(set) var setPresentedCalls: [Bool] = []
+    private(set) var setPromptCalls: [StatusItemPrompt?] = []
     private(set) var maxConcurrentShown = 0
     private var isShown = false
     var simulatePassiveDismissOnButtonAction = false
 
-    func setPresented(_ visible: Bool) {
-        setPresentedCalls.append(visible)
+    func setPrompt(_ prompt: StatusItemPrompt?) {
+        setPromptCalls.append(prompt)
         let wasShown = isShown
-        isShown = visible
+        isShown = prompt != nil
         if isShown { maxConcurrentShown = 1 }
-        if simulatePassiveDismissOnButtonAction, wasShown, !visible {
+        if simulatePassiveDismissOnButtonAction, wasShown, prompt == nil {
             onPassiveDismiss()
         }
     }
 }
 
-private final class ImmediatelyDismissingPrompt: PostMeetingPrompting {
+private final class ImmediatelyDismissingPrompt: StatusItemPrompting {
     var onTakeBreak: () -> Void = {}
     var onSkipToNextWork: () -> Void = {}
+    var onContinueEarly: () -> Void = {}
     var onPassiveDismiss: () -> Void = {}
 
-    func setPresented(_ visible: Bool) {
-        if visible {
+    func setPrompt(_ prompt: StatusItemPrompt?) {
+        if prompt != nil {
             onPassiveDismiss()
         }
     }
@@ -1076,6 +1213,7 @@ private final class FakeNotifier: Notifying {
     private(set) var cancelLockedBreakStartedNotificationCount = 0
     private(set) var playBreakEndedSoundCount = 0
     private(set) var postBreakEndedNotificationCount = 0
+    private(set) var postWorkStartedNotificationCount = 0
     private(set) var cancelBreakEndedNotificationCount = 0
 
     func requestAuthorization() {
@@ -1096,6 +1234,10 @@ private final class FakeNotifier: Notifying {
 
     func postBreakEndedNotification() {
         postBreakEndedNotificationCount += 1
+    }
+
+    func postWorkStartedNotification() {
+        postWorkStartedNotificationCount += 1
     }
 
     func cancelBreakEndedNotification() {

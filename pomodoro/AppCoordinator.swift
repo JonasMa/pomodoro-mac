@@ -20,11 +20,17 @@ protocol MenuRendering: AnyObject {
     func render(state: PomodoroState, cyclePosition: Int)
 }
 
-protocol PostMeetingPrompting: AnyObject {
+enum StatusItemPrompt: Equatable {
+    case postMeetingDecision
+    case earlyUnlockContinue
+}
+
+protocol StatusItemPrompting: AnyObject {
     var onTakeBreak: () -> Void { get set }
     var onSkipToNextWork: () -> Void { get set }
+    var onContinueEarly: () -> Void { get set }
     var onPassiveDismiss: () -> Void { get set }
-    func setPresented(_ visible: Bool)
+    func setPrompt(_ prompt: StatusItemPrompt?)
 }
 
 protocol ScreenLocking {
@@ -37,6 +43,7 @@ protocol Notifying {
     func cancelLockedBreakStartedNotification()
     func playBreakEndedSound()
     func postBreakEndedNotification()
+    func postWorkStartedNotification()
     func cancelBreakEndedNotification()
 }
 
@@ -125,7 +132,7 @@ final class SystemMeetingDetector: MeetingDetecting {
 final class AppCoordinator {
     private let engine: any PomodoroEngineDriving
     private let menuBar: any MenuRendering
-    private let prompt: any PostMeetingPrompting
+    private let prompt: any StatusItemPrompting
     private let screenLocker: any ScreenLocking
     private let notifier: any Notifying
     private let unlockObserver: any UnlockObserving
@@ -133,7 +140,8 @@ final class AppCoordinator {
     private let meetingDetector: any MeetingDetecting
     private let preferencesStore: any PreferencesStoring
     private var isTicking = false
-    private var isApplyingDecision = false
+    private var isApplyingPromptAction = false
+    private var currentPrompt: StatusItemPrompt?
 
     convenience init() {
         self.init(preferencesStore: PreferencesStore())
@@ -151,7 +159,7 @@ final class AppCoordinator {
     init(
         engine: any PomodoroEngineDriving = EngineDriver(),
         menuBar: any MenuRendering,
-        prompt: any PostMeetingPrompting,
+        prompt: any StatusItemPrompting,
         screenLocker: any ScreenLocking = SystemScreenLocker(),
         notifier: any Notifying = Notifier(),
         unlockObserver: any UnlockObserving = UnlockObserver(),
@@ -210,14 +218,19 @@ final class AppCoordinator {
         prompt.onSkipToNextWork = { [weak self] in
             self?.applyDecision(.skipToNextWork)
         }
+        prompt.onContinueEarly = { [weak self] in
+            guard let self else { return }
+            applyPromptAction {
+                self.handle(.skip)
+            }
+        }
         prompt.onPassiveDismiss = { [weak self] in
-            guard let self, !self.isApplyingDecision else { return }
-            applyDecision(.takeBreak)
+            self?.handlePromptPassiveDismiss()
         }
 
         notifier.requestAuthorization()
         menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
-        prompt.setPresented(isAwaitingPostMeetingDecision(engine.state))
+        updatePrompt(to: initialPrompt(for: engine.state))
         syncMeetingPolling(from: nil, to: engine.state)
         syncTimer()
     }
@@ -257,14 +270,29 @@ final class AppCoordinator {
             apply(effect)
         }
         menuBar.render(state: engine.state, cyclePosition: engine.cyclePosition)
-        prompt.setPresented(isAwaitingPostMeetingDecision(engine.state))
+        syncPrompt(previousState: previousState, event: event, newState: engine.state)
+
+        if shouldPostAutomaticWorkStartedNotification(
+            previousState: previousState,
+            event: event,
+            newState: engine.state
+        ) {
+            notifier.postWorkStartedNotification()
+        }
+
         syncTimer()
     }
 
     private func applyDecision(_ decision: PostMeetingDecision) {
-        isApplyingDecision = true
-        defer { isApplyingDecision = false }
-        handle(.postMeetingDecision(decision))
+        applyPromptAction {
+            handle(.postMeetingDecision(decision))
+        }
+    }
+
+    private func applyPromptAction(_ action: () -> Void) {
+        isApplyingPromptAction = true
+        defer { isApplyingPromptAction = false }
+        action()
     }
 
     private func apply(_ effect: PomodoroEffect) {
@@ -356,5 +384,94 @@ final class AppCoordinator {
         }
 
         return false
+    }
+
+    private func initialPrompt(for state: PomodoroState) -> StatusItemPrompt? {
+        if isAwaitingPostMeetingDecision(state) {
+            return .postMeetingDecision
+        }
+
+        return nil
+    }
+
+    private func syncPrompt(previousState: PomodoroState, event: PomodoroEvent, newState: PomodoroState) {
+        var nextPrompt = currentPrompt
+
+        switch currentPrompt {
+        case .postMeetingDecision? where !isAwaitingPostMeetingDecision(newState):
+            nextPrompt = nil
+        case .earlyUnlockContinue? where !isUnlockedBreak(newState):
+            nextPrompt = nil
+        default:
+            break
+        }
+
+        if nextPrompt == nil {
+            if isAwaitingPostMeetingDecision(newState) {
+                nextPrompt = .postMeetingDecision
+            } else if shouldPresentEarlyUnlockPrompt(
+                previousState: previousState,
+                event: event,
+                newState: newState
+            ) {
+                nextPrompt = .earlyUnlockContinue
+            }
+        }
+
+        updatePrompt(to: nextPrompt)
+    }
+
+    private func updatePrompt(to nextPrompt: StatusItemPrompt?) {
+        currentPrompt = nextPrompt
+        prompt.setPrompt(nextPrompt)
+    }
+
+    private func handlePromptPassiveDismiss() {
+        guard !isApplyingPromptAction else { return }
+
+        switch currentPrompt {
+        case .postMeetingDecision?:
+            applyDecision(.takeBreak)
+        case .earlyUnlockContinue?:
+            updatePrompt(to: nil)
+        case nil:
+            break
+        }
+    }
+
+    private func isUnlockedBreak(_ state: PomodoroState) -> Bool {
+        if case .breakRunning(remaining: _, locked: false) = state {
+            return true
+        }
+
+        return false
+    }
+
+    private func shouldPresentEarlyUnlockPrompt(
+        previousState: PomodoroState,
+        event: PomodoroEvent,
+        newState: PomodoroState
+    ) -> Bool {
+        guard event == .screenUnlocked else { return false }
+        guard case .breakRunning(remaining: _, locked: true) = previousState else { return false }
+        guard case .breakRunning(remaining: _, locked: false) = newState else { return false }
+        return true
+    }
+
+    private func shouldPostAutomaticWorkStartedNotification(
+        previousState: PomodoroState,
+        event: PomodoroEvent,
+        newState: PomodoroState
+    ) -> Bool {
+        guard case .work = newState else { return false }
+
+        switch (previousState, event) {
+        case (.breakElapsedAwaitingUnlock, .screenUnlocked):
+            return true
+        case (.breakRunning(remaining: _, locked: false), .tick):
+            return true
+        default:
+            return false
+        }
     }
 }
